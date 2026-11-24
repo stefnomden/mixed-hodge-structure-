@@ -1,4 +1,6 @@
-abstract type AbstractLattice end
+abstract type AbstractOneMotive end
+
+abstract type AbstractLattice <: AbstractOneMotive end
 abstract type AbstractLatticeElem end
 
 mutable struct DivisorLattice <: AbstractLattice
@@ -11,7 +13,7 @@ mutable struct DivisorLattice <: AbstractLattice
     return L
   end
 
-end #struct
+end 
 
 mutable struct DivisorLatticeElem <: AbstractLatticeElem
 
@@ -27,7 +29,7 @@ mutable struct DivisorLatticeElem <: AbstractLatticeElem
     return v
   end
 
-end #struct
+end 
 
 mutable struct LatticeHom{S <: AbstractLattice, T <: AbstractLattice}
 
@@ -40,7 +42,7 @@ mutable struct LatticeHom{S <: AbstractLattice, T <: AbstractLattice}
     f = new{S,T}()
     return f
   end
-end #struct
+end 
 
 mutable struct Torus{S <: AbstractLattice}
 
@@ -50,7 +52,7 @@ mutable struct Torus{S <: AbstractLattice}
     return new{S}()
   end
 
-end #struct
+end 
 
 #We cache tori because they are constructed using a lattice
 #this way, for a Torus T, dual(dual(T)) === T returns true.
@@ -65,7 +67,7 @@ mutable struct TorusPoint
   function TorusPoint()
     return new()
   end
-end #struct
+end 
 
 mutable struct TorusHom{S <: Torus, T <: Torus}
 
@@ -77,39 +79,24 @@ mutable struct TorusHom{S <: Torus, T <: Torus}
   function TorusHom{S,T}() where {S <: Torus, T <: Torus}
     return new{S,T}()
   end
-end #struct
-
-abstract type AbstractSemiAbVar end
-abstract type AbstractAbVar <: AbstractSemiAbVar end
-
-mutable struct Jacobian{F} <: AbstractAbVar
-  function_field::F
-  plane_equation::MPolyRingElem
-  function Jacobian{F}() where F
-    J = new{F}()
-    return J
-  end
-end #struct
-
-mutable struct JacobianPoint
-  parent::Jacobian
-  divisor_representation::Divisor
-  is_principal_with_data::Tuple{Union{Nothing, Bool}, Union{Nothing, AbstractAlgebra.Generic.FunctionFieldElem}}
-  function JacobianPoint()
-    P = new()
-    P.is_principal_with_data = (nothing, nothing)
-    return P
-  end
-
-end #struct
+end 
 
 #jacobian hom / abstractabvar hom here
+
+abstract type AbstractGeometricPoint end
 
 mutable struct PuncturedMarkedCurve
   plane_equation::MPolyRingElem
   function_field::AbstractAlgebra.Generic.FunctionField
-  function PuncturedMarkedCurve()
-    return new()
+  marks::Vector{<:AbstractGeometricPoint}
+  punctures::Vector{<:AbstractGeometricPoint}
+  function PuncturedMarkedCurve(
+    C::MPolyRingElem,
+    F::AbstractAlgebra.Generic.FunctionField;
+    marks::Vector{<:AbstractGeometricPoint} = GeometricPoint[], 
+    punctures::Vector{<:AbstractGeometricPoint} = GeometricPoint[]
+  )
+    return new(C,F,marks,punctures)
   end
 end
 
@@ -121,9 +108,9 @@ mutable struct PuncturedMarkedCurveMorphism{
   codomain::T
   images::NTuple{2, AbstractAlgebra.Generic.FunctionFieldElem}
   coordinates::Union{Nothing,NTuple{3, MPolyRingElem}}
-end #struct
+end 
 
-mutable struct GeometricPoint
+mutable struct GeometricPoint <: AbstractGeometricPoint
   is_singular::Bool
   is_infinite::Bool
   place::Union{Nothing, Hecke.GenOrdIdl}
@@ -139,7 +126,61 @@ mutable struct GeometricPoint
     P.associated_places = nothing
     return P
   end
+end
 
+abstract type AbstractSemiAbVar <: AbstractOneMotive end
+abstract type AbstractAbVar <: AbstractSemiAbVar end
+
+mutable struct Jacobian <: AbstractAbVar
+  curve::PuncturedMarkedCurve
+end 
+
+mutable struct JacobianPoint
+  parent::Jacobian
+  divisor_representation::Divisor
+  is_principal_with_data::Tuple{Union{Nothing, Bool}, Union{Nothing, AbstractAlgebra.Generic.FunctionFieldElem}}
+  function JacobianPoint()
+    P = new()
+    P.is_principal_with_data = (nothing, nothing)
+    return P
+  end
+end 
+
+#A correspondence between C1 and C2 is a triple (C,f1,f2)
+#such that C is irreducible and fi : C -> Ci non-constant
+mutable struct IrreducibleCorrespondence
+  f1::PuncturedMarkedCurveMorphism
+  f2::PuncturedMarkedCurveMorphism
+end
+
+#with notation as above, domain is C1 and codomain is C2
+mutable struct Correspondence
+  data::Vector{Tuple{Int, IrreducibleCorrespondence}}
+  domain::PuncturedMarkedCurve
+  codomain::PuncturedMarkedCurve
+end
+
+mutable struct JacobianHom
+  domain::Jacobian
+  codomain::Jacobian
+  correspondence::Union{Nothing,Correspondence}
+  function JacobianHom(
+    domain::Jacobian,
+    codomain::Jacobian
+  )
+    return new(domain,codomain,nothing)
+  end
+end
+
+mutable struct GeometricPointDivisor
+  parent::PuncturedMarkedCurve
+  support_and_coeff::Union{Nothing, Vector{Tuple{<:Int,GeometricPoint}}}
+  ideal_divisor::Union{Nothing, Divisor}
+  function GeometricPointDivisor(
+    C::PuncturedMarkedCurve,
+  )
+    return new(C,nothing,nothing)
+  end
 end
 
 abstract type AbstractMarking end
@@ -147,15 +188,13 @@ abstract type AbstractMarking end
 mutable struct GeneralizedJacobian <: AbstractSemiAbVar
   jacobian_core::Jacobian
   torus_part::Torus
-  punctures::Vector{GeometricPoint}
   structure_morphism::Union{Nothing, AbstractMarking}
   puncture_divisor::Union{Nothing, Divisor}
   function GeneralizedJacobian(
     J::Jacobian,
     T::Torus,
-    punctures::Vector{GeometricPoint}
   )
-    return new(J, T, punctures, nothing, nothing)
+    return new(J, T, nothing, nothing)
   end
 end
 
@@ -179,7 +218,7 @@ mutable struct MarkingMorphism{S <: AbstractLattice, T <: AbstractSemiAbVar} <: 
   }
     return new{S,T}(domain,codomain)
   end
-end #struct
+end 
 
 
 

@@ -3,27 +3,17 @@
 ##############
 #CONSTRUCTORS#
 ##############
-function jacobian(F::AbstractAlgebra.Generic.FunctionField)
-  J = Jacobian{typeof(F)}()
-  J.function_field = F
 
-  J.plane_equation = function_field_to_plane_equation(F)
-
-  return J
+function jacobian(C::PuncturedMarkedCurve)
+  #when one motive is here, cache onemotive and return abelian core
+  return Jacobian(C)
 end
 
-function jacobian(P::MPolyRingElem)
-  F = plane_equation_to_function_field(P)
-  return jacobian(F)
+function jacobian(F::Union{AbstractAlgebra.Generic.FunctionField, MPolyRingElem})
+  C = punctured_marked_curve(F)
+  return jacobian(C)
 end
 
-function Hecke.function_field(J::Jacobian)
-  return J.function_field
-end
-
-function Hecke.function_field(P::JacobianPoint)
-  return function_field(parent(P))
-end
 
 function jacobian_point(J::Jacobian, D::Divisor)
   @assert function_field(J) === function_field(D)
@@ -41,9 +31,10 @@ end
 ###############################################################
 
 function Base.show(io::IO, J::Jacobian)
+  C = curve(J)
   println(io,"Jacobian J of smooth curve C with plane equation")
   println(io)
-  println(io,"  C : $(plane_equation(J)) = 0")
+  println(io,"  C : $(plane_equation(C)) = 0")
   println(io)
   println(io,"Closed points on J are represented as degree 0 divisors of")
   show(io, function_field(J))
@@ -51,16 +42,16 @@ end
 
 function Base.show(io::IO, P::JacobianPoint)
   A,f = iszero_with_data(P) 
-  J = parent(P)
+  C = curve(parent(P))
   if A === true
     println(io, "Identity element of jacobian J of smooth curve C with plane equation")
-    print(io, "  C : $(plane_equation(J)) = 0")
+    print(io, "  C : $(plane_equation(C)) = 0")
   elseif A === false
     println(io, "Non-trivial element of jacobian J of smooth curve C with plane equation")
-    print(io, "  C : $(plane_equation(J)) = 0")
+    print(io, "  C : $(plane_equation(C)) = 0")
   else 
     println(io,"Point on the Jacobian of smooth curve C with plane equation")
-    print(io, "  C : $(plane_equation(J)) = 0")
+    print(io, "  C : $(plane_equation(C)) = 0")
   end  
 end
 
@@ -162,5 +153,6 @@ function Hecke.parent(P::JacobianPoint)
 end
 
 Hecke.dim(J::Jacobian) = Hecke.genus(function_field(J))
-plane_equation(J::Jacobian) = J.plane_equation
-
+curve(J::Jacobian) = J.curve
+Hecke.function_field(J::Jacobian) = function_field(curve(J))
+Hecke.function_field(P::JacobianPoint) = function_field(parent(P))

@@ -2,38 +2,25 @@
 #CONSTRUCTORS#
 ##############
 
-function generalized_jacobian(J::Jacobian, punctures::Vector{GeometricPoint})
+function generalized_jacobian(C::PuncturedMarkedCurve)
+  J = jacobian(C)
+  puncs = punctures(C)
+  isempty(puncs) && return J
 
-  F = function_field(J)
-  @assert all(P -> function_field(P) === F, punctures)
-
-  #maybe using place here is slow, however at some point these have 
-  #to be computed perhaps not super nice to do this in the constructor 
-  punctures = unique(place, punctures) 
-
-  length(punctures) <= 1 && return J
-
-  pivot = divisor(punctures[end])
-  L = divisor_lattice(Divisor[divisor(P) - pivot for P in punctures[1:end - 1]])
+  pivot = divisor(puncs[end])
+  L = divisor_lattice(function_field(C), Divisor[divisor(P) - pivot for P in puncs[1:end - 1]])
   T = dual(L)
-
-  return GeneralizedJacobian(J,T,punctures)
+  
+  return GeneralizedJacobian(J,T)
 end
 
-function generalized_jacobian(F::AbstractAlgebra.Generic.FunctionField, punctures::Vector{GeometricPoint})
-  isempty(punctures) && return jacobian(F)
-
-  @assert F === function_field(punctures[1])
-
-  return generalized_jacobian(jacobian(F), punctures)
-end
-
-function generalized_jacobian(P::MPolyRingElem, punctures::Vector{GeometricPoint})
-  isempty(punctures) && return jacobian(P)
-
-  @assert plane_equation(punctures[1]) === P
-
-  return generalized_jacobian(function_field(punctures[1]), punctures)
+function generalized_jacobian(
+  F::Union{AbstractAlgebra.Generic.FunctionField, MPolyRingElem}, 
+  punctures::Vector{GeometricPoint}
+)
+  preC = punctured_marked_curve(F)
+  C = punctured_marked_curve(preC; punctures = punctures)
+  return generalized_jacobian(C)
 end
 
 function generalized_jacobian_point(G::GeneralizedJacobian, P::TorusPoint, E::JacobianPoint; check = true)
@@ -46,7 +33,7 @@ function generalized_jacobian_point(G::GeneralizedJacobian, P::TorusPoint, E::Ja
   end
   Q = GeneralizedJacobianPoint()
   Q.parent = G
-  Q.torus_part = P 
+  Q.torus_part = P
   Q.jacobian_part = E
   return Q
 end
@@ -71,18 +58,18 @@ end
 
 function Base.show(io::IO, G::GeneralizedJacobian)
   println(io, "Extension of the Jacobian of")
-  J = jacobian(G)
-  println(io, "  C : $(plane_equation(J)) = 0")
+  C = curve(G)
+  println(io, "  C : $(plane_equation(C)) = 0")
   T = torus(G)
   println(io, "By a torus of dimension $(dim(T))).")
 end
 
 function Base.show(io::IO, P::GeneralizedJacobianPoint)
-  println(io, "QBar point of the extension of Jacobian J by a torus T")
-  println(io, "represented by an element of T and a divisor of")
-  show(io, function_field(P))
-  println(io)
-  print(io, "up to linear equivalence.")
+  println(io, "(")
+  c = coordinates(torus_part(P))
+  println(io, "(", join(c, ", "), ")")
+  println(io, "[Divisor part]")
+  print(io, ")")
 end
 
 ######################################################################
@@ -167,9 +154,10 @@ Hecke.parent(P::GeneralizedJacobianPoint) = P.parent
 
 abelian_core(G::GeneralizedJacobian) = G.jacobian_core
 jacobian(G::GeneralizedJacobian) = abelian_core(G)
+curve(G::GeneralizedJacobian) = curve(jacobian(G))
 Hecke.function_field(G::GeneralizedJacobian) = function_field(abelian_core(G))
 Hecke.function_field(P::GeneralizedJacobianPoint) = function_field(parent(P))
 torus(G::GeneralizedJacobian) = G.torus_part
 Hecke.dim(G::GeneralizedJacobian) = dim(abelian_core(G)) + dim(torus(G))
-plane_equation(G::GeneralizedJacobian) = plane_equation(abelian_core(G))
-punctures(G::GeneralizedJacobian) = G.punctures
+curve(G::GeneralizedJacobian) = curve(jacobian(G))
+punctures(G::GeneralizedJacobian) = punctures(curve(G))

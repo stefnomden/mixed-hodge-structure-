@@ -83,7 +83,7 @@ function (C::PuncturedMarkedCurve)(p::Vector{QQBarFieldElem}; index = nothing)
     P.is_singular = false
   end
 
-  P.is_infinite = iszero(coords[3]) ? true : false
+  P.is_infinite = iszero(coords[3])
 
   if !P.is_singular
     return P
@@ -129,21 +129,33 @@ function (C::PuncturedMarkedCurve)(p...; index = nothing)
   return C(QQBarFieldElem[QQBar(a) for a in p]; index)
 end
 
+function (C::PuncturedMarkedCurve)(p::GeometricPoint)
+  q = C(coordinates(p)...)
+  return q
+end
 
 function Base.show(io::IO, P::GeometricPoint)
-  println(io, "Point defined over the algebraic numbers on the normalisation of")
-  h_eq = homogenise(plane_equation(P))
-  println(io, "   C: $(h_eq) = 0")
   c = coordinates(P)
-  if is_singular(P)
-    print(io, "Lying above the plane point ")
-    println(io, "($(c[1]) : $(c[2]) : $(c[3]))")
-    print(io, "and represented by a place of the function field")
-  else
-    println(io, "represented by the point ($(c[1]) : $(c[2]) : $(c[3]))")
-    print(io, "which is smooth on the plane model.")
-  end
-end 
+  s = is_singular(P) ? "Point above" : ""
+  print(io, "$s ($(c[1]) : $(c[2]) : $(c[3]))")
+end
+
+
+#function Base.show(io::IO, ::MIME"text/plain", P::GeometricPoint)
+#  println(io, "Point defined over the algebraic numbers on the normalisation of")
+#  h_eq = homogenise(plane_equation(P))
+#  println(io, "   C: $(h_eq) = 0")
+#  c = coordinates(P)
+#  if is_singular(P)
+#    print(io, "Lying above the plane point ")
+#    println(io, "($(c[1]) : $(c[2]) : $(c[3]))")
+#    print(io, "and represented by a place of the function field")
+#  else
+#    println(io, "represented by the point ($(c[1]) : $(c[2]) : $(c[3]))")
+#    print(io, "which is smooth on the plane model.")
+#  end
+#end
+
 
 function places_above(P::GeometricPoint)
   !is_singular(P) && return GeometricPoint[P]
@@ -332,7 +344,6 @@ function homogenise(P::MPolyRingElem; target_degree = nothing)
     @assert target_degree >= d
     d = target_degree
   end
-
 
   return sum(f(X,Y) * Z^(d - total_degree(f)) for f in Hecke.terms(P); init = zero(R))
 end

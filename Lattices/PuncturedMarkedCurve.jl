@@ -2,12 +2,14 @@
 #have curve store critical data like jacobian / mhs
 #have it be the central object around everything
 
+################################
+#        CONSTRUCTORS          #
+################################
 
-function punctured_marked_curve(F::AbstractAlgebra.Generic.FunctionField)
-  C = PuncturedMarkedCurve()
-  C.function_field = F
-  C.plane_equation = function_field_to_plane_equation(F)
-  !is_monic_in_2nd_coord(C.plane_equation) && throw(ArgumentError("non-monic polynomials are not yet supported"))
+function punctured_marked_curve(F::AbstractAlgebra.Generic.FunctionField)  
+  P = function_field_to_plane_equation(F)
+  C = PuncturedMarkedCurve(P, F)
+  !is_monic_in_2nd_coord(plane_equation(C)) && throw(ArgumentError("non-monic polynomials are not yet supported"))
   return C
 end
 
@@ -15,20 +17,83 @@ function punctured_marked_curve(F::MPolyRingElem)
   @assert base_ring(parent(F)) === QQBar #TODO: accept non-QQBar poly's
   @assert length(gens(parent(F))) == 2
   !is_monic_in_2nd_coord(F) && throw(ArgumentError("non-monic polynomials are not yet supported"))
-  C = PuncturedMarkedCurve()
-  C.function_field = plane_equation_to_function_field(F)
-  C.plane_equation = F
-  return C
+  Field = plane_equation_to_function_field(F)
+  return PuncturedMarkedCurve(F,Field)
 end
 
+function punctured_marked_curve(
+  C::PuncturedMarkedCurve; 
+  punctures::Vector{GeometricPoint} = GeometricPoint[],
+  marks::Vector{GeometricPoint} = GeometricPoint[]
+)
+  @assert all(parent(P) === C for P in punctures)
+  @assert all(parent(P) === C for P in marks)
+  @assert all_distinct(punctures)
+  @assert all_distinct(marks)
+  @assert all(P != Q for P in punctures for Q in marks)
+
+  D = PuncturedMarkedCurve(
+    plane_equation(C), 
+    function_field(C);
+  )
+
+  D.punctures = GeometricPoint[D(P) for P in punctures]
+  D.marks =     GeometricPoint[D(Q) for Q in marks]
+
+  return D
+end
+
+function punctured_marked_curve(
+  F::Union{MPolyRingElem,AbstractAlgebra.Generic.FunctionField},
+  punctures::Vector{Vector{QQBarFieldElem}},
+  marks::Vector{Vector{QQBarFieldElem}}
+)
+
+  C = punctured_marked_curve(F)
+  D = GeometricPoint[C(P) for P in punctures]
+  E = GeometricPoint[C(Q) for Q in punctures]
+
+  return punctured_marked_curve(C; punctures = D, marks = E)
+end
+
+function set_punctures_and_marks!(
+  C::PuncturedMarkedCurve;
+  marks::Vector{GeometricPoint},
+  punctures::Vector{GeometricPoint},
+)
+  C.punctures = punctures
+  C.marks = marks
+end
+
+#TODO: Some QOL functions; 
+#punctued_marked_curve(C::PuncturedMarkedCurve; D,E :: Vector{Vector{QQBar}})
+#######################################################
+
 function Base.show(io::IO, C::PuncturedMarkedCurve)
-  println(io,"Parent object for geometric points on")
+  println(io,"Smooth curve with plane equation")
   h_eq = homogenise(plane_equation(C))
   print(io, "   C: $(h_eq) = 0")
+  P = isempty(punctures(C))
+  M = isempty(marks(C))
+  (P && M) && print(io,".")
+  if !P && M 
+    println(io)
+    print(io, "with marks.")
+  end
+  if P && !M 
+    println(io)
+    print(io, "with punctures.")
+  end
+  if !P && !M 
+    println(io)
+    print(io, "with punctures and marks.")
+  end
 end
 
 Hecke.function_field(C::PuncturedMarkedCurve) = C.function_field
 plane_equation(C::PuncturedMarkedCurve) = C.plane_equation
+punctures(C::PuncturedMarkedCurve) = C.punctures
+marks(C::PuncturedMarkedCurve) = C.marks
 
 ###########################################
 #                                         #
@@ -81,3 +146,8 @@ function plane_equation_to_function_field(P::MPolyRingElem)
   return F
 end
 
+all_distinct(points::Vector{GeometricPoint}) = all(
+  points[i] != points[j] 
+  for i in eachindex(points)
+  for j in (i+1):lastindex(points)
+)

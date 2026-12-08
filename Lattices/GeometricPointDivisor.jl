@@ -8,14 +8,18 @@ function geometric_point_divisor(
 )
   supp = GeometricPoint[P for (_,P) in support_and_coeff]
   @assert all(parent(P) === C for P in supp)
-  @assert all(
-    supp[i] != supp[j] 
-    for i in eachindex(supp)
-    for j in (i+1):lastindex(supp)
-  ) "There must be no duplicate correspondences in the defining data"
+
+  data = Tuple{Int, GeometricPoint}[]
+  checked = GeometricPoint[]
+  for P in supp
+    any(Q -> P == Q, checked) && continue
+    coeff = sum(n for (n,Q) in support_and_coeff if Q == P)
+    push!(data, (coeff,P))
+    push!(checked, P)
+  end
 
   data = Tuple{Int, GeometricPoint}[
-    (n,P) for (n,P) in support_and_coeff if !iszero(n)
+    (n,P) for (n,P) in data if !iszero(n)
   ]
 
   D = GeometricPointDivisor(C)
@@ -42,7 +46,7 @@ function geometric_divisor(P::GeometricPoint)
     D.ideal_divisor = divisor(P)
   end
   return D
-end 
+end
 
 function Base.:+(D1::GeometricPointDivisor, D2::GeometricPointDivisor)
   @assert parent(D1) === parent(D2)
@@ -164,10 +168,137 @@ function Base.show(io::IO, ::MIME"text/plain", D::GeometricPointDivisor)
   end
   m,Q = factor(D)[end]
   c = coordinates(Q)
-  print(io, "$(m) * ($(c[1]) : $(c[2]) : $(c[3])).")
+  print(io, "$(m) * ($(c[1]) : $(c[2]) : $(c[3]))")
 end
 
 ########################################
+#            Moving away               #
+########################################
+
+function move_away_with_data(
+  D::GeometricPointDivisor,
+  S1::Vector{GeometricPoint},
+  S2::Vector{GeometricPoint}
+)
+  #Here S1 is a subset of S2 and the support of D is
+  #disjoint from S1
+  #this function moves D away from S2 in its S1-equivalence class
+  #this means that we find rational function f which defined and  
+  #nonzero when restricted to S1 
+  #this is Lemma 6.4.34 of [SOW]
+
+  C = parent(D)
+  @assert all(parent(P) === C for P in S1)
+  @assert all(parent(P) === C for P in S2)
+  @assert all_distinct(S1)
+  @assert all_distinct(S2)
+
+  Z = trivial_divisor(C)
+
+  S1div = sum(S1; init = Z)
+  S2div = sum(S2; init = Z)
+
+  all(P -> P in S2div, S1) || 
+  throw(ArgumentError("S1 must be a subset of S2"))
+
+  any(P -> P in D, S1) && 
+  throw(ArgumentError("The input set is not disjoint with D"))
+
+  S2_part_of_D = sum(n * P for (n,P) in factor(D) if P in S2div; init=Z)
+
+  if iszero(S2_part_of_D)
+    return D,one(function_field(C))
+  end
+  if iszero(degree(S2_part_of_D))
+    bool_val,h = is_principal_with_data(S2_part_of_D)
+    bool_val && return D - S2_part_of_D, inv(h)
+  end
+
+  fixed_part_of_D = D - S2_part_of_D
+
+  Dplus = zero_divisor(S2_part_of_D)
+  Dminus = pole_divisor(S2_part_of_D)
+
+  Dminus_eps = Dminus + sum(support(Dminus); init = Z)
+  Stilde = sum(
+    GeometricPoint[P for P in S2 if !(P in D || P in S1div)];
+    init = Z
+  )
+  E = Dminus_eps + Stilde + S1div
+
+  p = find_point(C, S2div)
+  n = max(1, 2*genus(C) - 1 + degree(E)) # = max(1, deg KC + degree(E) + 1)
+  
+  np_plus_D = n * p + S2_part_of_D
+  Ifin, Iinf = ideals(np_plus_D)
+  Jfin, Jinf = inv(Ifin), inv(Iinf)
+
+  ids = [place(Q) * (is_infinite(Q) ? Jinf : Jfin) for Q in S2]
+
+  candidate_space = riemann_roch_space(np_plus_D)
+
+  for c in (1:30)
+    f = sum(c^r * b for (r,b) in enumerate(candidate_space))
+    if all(!(f in qI) for qI in ids)
+      @show f
+      return D + C(divisor(f)), f
+    end
+  end
+end
+
+function move_away(
+  D::GeometricPointDivisor,
+  S1::Vector{GeometricPoint},
+  S2::Vector{GeometricPoint}
+)
+  return move_away_with_data(D,S1,S2)[1]
+end
+
+
+function find_point(C::PuncturedMarkedCurve, Sdiv::GeometricPointDivisor; width::Int = 10)
+  @assert parent(Sdiv) === C
+
+  width > 0 || throw(ArgumentError("width must be positive")) 
+
+  points = infinite_points(C)
+  filter!(P-> !(P in Sdiv) && is_smooth(P), points)
+  degrees = (degree_over_QQ).(points)
+
+  i = findfirst(isone, degrees)
+  !isnothing(i) && return points[i]
+
+  for it in (0 : width)
+    itbar = QQBar(it)
+    for x in (iszero(itbar) ? QQBarFieldElem[itbar] : QQBarFieldElem[itbar, -itbar])
+      fib_x = finite_fiber(C,x)
+      filter!(P -> !(P in Sdiv) && is_smooth(P), fib_x)
+      isempty(fib_x) && continue
+      @show fib_x
+      degs_fib_x = degree_over_QQ.(fib_x)
+      i = findfirst(isone, degs_fib_x)
+      !isnothing(i) && return fib_x[i]
+      append!(points, fib_x)
+      append!(degrees, degs_fib_x)
+    end
+  end
+
+  isempty(points) && return find_point(C,Sdiv; width = 2 * width)
+
+  _,i = findmin(degrees)
+  @show points[i]
+  return points[i]
+end
+
+function Hecke.evaluate(
+  f::AbstractAlgebra.Generic.FunctionFieldElem,
+  D::GeometricPointDivisor
+)
+  fac = factor(D)
+  return prod(evaluate(f,P)^n for (n,P) in fac; init = one(QQBar))
+end
+
+#########################################
+
 function assure_has_support(D::GeometricPointDivisor)
   if !isnothing(D.support_and_coeff)
     return 
@@ -258,12 +389,15 @@ function Hecke.degree(D::GeometricPointDivisor)
   return degree(divisor(D))
 end
 
+Hecke.canonical_divisor(C::PuncturedMarkedCurve) = C(canonical_divisor(function_field(C)))
+
 Hecke.pole_divisor(D::GeometricPointDivisor) = zero_divisor(-D)
 Hecke.is_effective(D::GeometricPointDivisor) = (zero_divisor(D) == D)
 
 Base.in(P::GeometricPoint, D::GeometricPointDivisor) = P in support(D)
 Hecke.parent(P::GeometricPointDivisor) = P.parent
 Hecke.function_field(D::GeometricPointDivisor) = function_field(parent(D))
+curve(D::GeometricPointDivisor) = parent(D)
 
 ############################################
 ###copying already existing functionality###
@@ -273,4 +407,46 @@ Hecke.riemann_roch_space(D::GeometricPointDivisor) = riemann_roch_space(divisor(
 Hecke.dimension(D::GeometricPointDivisor) = dimension(divisor(D))
 Hecke.gap_numbers(D::GeometricPointDivisor) = gap_numbers(divisor(D))
 Hecke.index_of_speciality(D::GeometricPointDivisor) = index_of_speciality(divisor(D))
+Hecke.ideals(D::GeometricPointDivisor) = ideals(divisor(D))
 ############################################
+
+
+################
+#   Helpers    #
+################
+
+
+#not used currently
+function yield_matrix(functions::Vector{<:AbstractAlgebra.Generic.FunctionFieldElem})
+  #takes as input function field elements T, outputs a basis B and vector representations v for 
+  #every element in T in basis B. Mainly used for completing bases and computing ranks/inverses
+
+  if length(functions) == 0 
+    return [], []
+  end
+
+  F = parent(functions[1])
+  k = constant_field(F)[1]
+  x,y = F(gen(base_ring(F))), gen(F)
+
+  Dx = lcm([lcm([denominator(a) for a in coordinates(f)]) for f in functions])
+  functions_cleared = [Dx * f for f in functions]
+  N = maximum(maximum(degree(numerator(a)) for a in coordinates(f)) for f in functions_cleared) + 1
+
+  vecs = Vector{Vector{elem_type(k)}}()
+
+  for f in functions_cleared
+    v = Vector{elem_type(k)}()
+    for a in coordinates(f)
+      coeff = [k(c) for c in Tuple(Hecke.coefficients(numerator(a)))]
+      append!(v, [coeff; fill(zero(k), N - length(coeff))])
+    end
+    push!(vecs, v)
+  end 
+
+  B = [x^i * y^j for j in (0:degree(F) - 1) for i in (0 : N - 1)]
+
+  #so sum(a * b for (a,b) in zip(vecs[i],B[i])) == functions[i] returns true
+  return vecs, B
+
+end

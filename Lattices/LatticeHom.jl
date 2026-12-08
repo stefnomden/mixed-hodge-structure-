@@ -1,3 +1,9 @@
+#Matrices act on row vectors (so from the left)
+
+##############
+#Constructors#
+##############
+
 function Hecke.hom(L1::AbstractLattice, L2::AbstractLattice, A::ZZMatrix)
   f = LatticeHom{typeof(L1), typeof(L2)}()
   dims = size(A)
@@ -25,6 +31,49 @@ function Hecke.hom(L1::AbstractLattice, L2::AbstractLattice, A::Vector{Vector{In
   entries = Int[a for row in A for a in row]
   return hom(L1, L2, matrix(ZZ, n, m, entries))
 end
+
+function induced_map(
+  L1::DivisorLattice, 
+  L2::DivisorLattice, 
+  CC::IrreducibleCorrespondence; 
+  check::Bool = true
+)
+  f1,f2 = functions(CC)
+  @assert domain(CC) === curve(L1)
+  @assert codomain(CC) === curve(L2)
+  if check 
+    supp1 = basis_support(L1)
+    transform = f2(preimage(f1,supp1))
+    supp2 = basis_support(L2)
+    all(P -> any(Q -> Q == P, supp2), transform) || 
+    throw(ArgumentError("This correspondence does not induce a map on these lattices"))
+  end
+
+  A = ZZMatrix(0,rank(L2))
+  A = vcat(A, [coordinates(L2(CC(D))) for D in basis(L1)]...)
+
+  return hom(L1,L2,A)
+end
+
+function induced_map(
+  L1::DivisorLattice, 
+  L2::DivisorLattice, 
+  CC::Correspondence; 
+  check::Bool = true
+)
+  @assert curve(L1) === domain(CC)
+  @assert curve(L2) === codomain(CC)
+
+  return sum(n * induced_map(
+    L1, L2, C; check = check
+  ) for (n,C) in factor(CC); init = zero_map(L1,L2))
+end
+
+function zero_map(L1::AbstractLattice, L2::AbstractLattice)
+  Z = zero_matrix(ZZ, rank(L1), rank(L2))
+  return hom(L1,L2,Z)
+end
+######################################################################
 
 function Base.show(io::IO, f::LatticeHom)
   println(io,"Morphism of lattices from")
@@ -57,6 +106,13 @@ function Base.:(==)(f::LatticeHom, g::LatticeHom)
   )
 end
 
+function Base.:+(f1::LatticeHom, f2::LatticeHom)
+  @assert domain(f1) === domain(f2)
+  @assert codomain(f1) === codomain(f2)
+  return hom(domain(f1), codomain(f2), matrix(f1) + matrix(f2))
+end
+
+
 function Base.:*(f::LatticeHom, g::LatticeHom)
   @assert codomain(f) === domain(g)
   return hom(domain(f), codomain(g), matrix(f) * matrix(g))
@@ -71,6 +127,8 @@ end
 is_injective(f::LatticeHom) = Hecke.is_injective(f.group_hom)
 is_surjective(f::LatticeHom) = Hecke.is_surjective(f.group_hom)
 is_bijective(f::LatticeHom) = Hecke.is_bijective(f.group_hom)
+
+Base.iszero(f::LatticeHom) = iszero(matrix(f))
 
 function is_identity(f::LatticeHom)
   return matrix(f) == identity(domain(f))

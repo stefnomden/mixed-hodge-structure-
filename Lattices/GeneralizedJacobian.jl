@@ -3,33 +3,39 @@
 ##############
 
 function generalized_jacobian(C::PuncturedMarkedCurve)
-  J = jacobian(C)
-  puncs = punctures(C)
-  isempty(puncs) && return J
-
-  pivot = divisor(puncs[end])
-  L = divisor_lattice(function_field(C), Divisor[divisor(P) - pivot for P in puncs[1:end - 1]])
-  T = dual(L)
-  
-  return GeneralizedJacobian(J,T)
+  return semi_abelian_part(jacobian_one_motive(C))
 end
 
 function generalized_jacobian(
   F::Union{AbstractAlgebra.Generic.FunctionField, MPolyRingElem}, 
   punctures::Vector{GeometricPoint}
 )
-  preC = punctured_marked_curve(F)
-  C = punctured_marked_curve(preC; punctures = punctures)
+  C = punctured_marked_curve(F)
+  set_punctures_and_marks!(C; punctures = punctures)
   return generalized_jacobian(C)
+end
+
+function generalized_jacobian(J::Jacobian)
+  L = divisor_lattice(curve(J), GeometricPointDivisor[])
+  return GeneralizedJacobian(J,dual(L))
 end
 
 function generalized_jacobian_point(G::GeneralizedJacobian, P::TorusPoint, E::JacobianPoint; check = true)
   @assert parent(E) === jacobian(G)
   @assert parent(P) === torus(G)
   if check
-    D = puncture_divisor(G)
     DE = divisor(E)
-    iszero(gcd(D, lcm(DE, -DE))) || throw(ArgumentError("The divisor has support on the punctures"))
+    if !isnothing(DE.support_and_coeff)
+      supp_D = support(puncture_divisor(G))
+      !any(P -> any(Q -> Q == P, supp_D), support(DE)) || 
+      throw(ArgumentError("The divisor has support on the punctures"))
+    else
+      D = divisor(puncture_divisor(G))
+      DDE = divisor(DE)
+      iszero(gcd(D, lcm(DDE, -DDE))) || 
+      throw(ArgumentError("The divisor has support on the punctures"))
+    end
+    
   end
   Q = GeneralizedJacobianPoint()
   Q.parent = G
@@ -43,20 +49,21 @@ function (G::GeneralizedJacobian)(P::TorusPoint, E::JacobianPoint; check = true)
 end
 
 function (G::GeneralizedJacobian)(P::TorusPoint)
-  return G(P, zero(jacobian(G)) ;check = false)
+  return G(P, zero(jacobian(G)); check = false)
 end
 
 function (G::GeneralizedJacobian)(E::JacobianPoint)
   return G(one(torus(G)), E)
 end
 
-function (G::GeneralizedJacobian)(E::Divisor)
+function (G::GeneralizedJacobian)(E::GeometricPointDivisor)
   return G(jacobian(G)(E))
 end
 
 ######################################################################
 
 function Base.show(io::IO, G::GeneralizedJacobian)
+  println(io, "Generalized Jacobian:")
   println(io, "Extension of the Jacobian of")
   C = curve(G)
   println(io, "  C : $(plane_equation(C)) = 0")
@@ -66,13 +73,42 @@ end
 
 function Base.show(io::IO, P::GeneralizedJacobianPoint)
   println(io, "(")
+  println(io)
   c = coordinates(torus_part(P))
-  println(io, "(", join(c, ", "), ")")
-  println(io, "[Divisor part]")
+  print(io, "(", join(c, ", "), ")")
+  println(io, ",")
+  println(io)
+  show(io, MIME"text/plain"(), divisor(jacobian_part(P)))
+  println(io)
+  println(io)
   print(io, ")")
 end
 
 ######################################################################
+
+function move_away_with_data(
+  P::GeneralizedJacobianPoint,
+  S1::Vector{GeometricPoint},
+  S2::Vector{GeometricPoint}
+)
+  Q,a = move_away_with_data(jacobian_part(P), S1, S2)
+  G = parent(P)
+  T = torus(G)
+  div_basis = basis(dual(T))
+
+  t = torus_part(P)
+  new_t = t * T(QQBarFieldElem[evaluate(a,B) for B in div_basis])
+
+  return G(new_t, Q), a 
+end
+
+function move_away(
+  P::GeneralizedJacobianPoint,
+  S1::Vector{GeometricPoint},
+  S2::Vector{GeometricPoint}
+)
+  return move_away_with_data(P,S1,S2)[1]
+end
 
 Base.zero(G::GeneralizedJacobian) = generalized_jacobian_point(G, one(torus(G)), zero(jacobian(G)); check = false)
 Base.zero(P::GeneralizedJacobianPoint) = zero(parent(P))
@@ -87,6 +123,8 @@ function iszero_with_data(P::GeneralizedJacobianPoint)
   G = parent(P)
   T = torus(G)
   puncs = punctures(G)
+
+  isempty(puncs) && return A,nothing
 
   f_at_pivot = evaluate(f,puncs[end])
   constant_pivot = T(QQBarFieldElem[f_at_pivot for _ in (1:dim(T))])
@@ -123,9 +161,7 @@ Base.:*(P::GeneralizedJacobianPoint, n::Int) = n * P
 Base.:*(n::ZZRingElem, P::GeneralizedJacobianPoint) = Int(n) * P
 
 function assure_has_structure(G::GeneralizedJacobian)
-  if !isnothing(G.structure_morphism)
-    return 
-  end
+  !isnothing(G.structure_morphism) && return 
   G.structure_morphism = extension_structure(torus(G), jacobian(G))
 end
 
@@ -138,7 +174,7 @@ function assure_has_puncture_divisor(G::GeneralizedJacobian)
   if !isnothing(G.puncture_divisor)
     return
   end
-  G.puncture_divisor = sum(divisor(P) for P in punctures(G); init = trivial_divisor(function_field(G)))
+  G.puncture_divisor = sum(P for P in punctures(G); init = trivial_divisor(curve(G)))
 end
 
 function puncture_divisor(G::GeneralizedJacobian)
@@ -158,6 +194,8 @@ curve(G::GeneralizedJacobian) = curve(jacobian(G))
 Hecke.function_field(G::GeneralizedJacobian) = function_field(abelian_core(G))
 Hecke.function_field(P::GeneralizedJacobianPoint) = function_field(parent(P))
 torus(G::GeneralizedJacobian) = G.torus_part
+Hecke.lattice(G::GeneralizedJacobian) = dual(torus(G))
 Hecke.dim(G::GeneralizedJacobian) = dim(abelian_core(G)) + dim(torus(G))
 curve(G::GeneralizedJacobian) = curve(jacobian(G))
 punctures(G::GeneralizedJacobian) = punctures(curve(G))
+elem_type(G::GeneralizedJacobian) = GeneralizedJacobianPoint

@@ -5,8 +5,7 @@
 ##############
 
 function jacobian(C::PuncturedMarkedCurve)
-  #when one motive is here, cache onemotive and return abelian core
-  return Jacobian(C)
+  return abelian_core(jacobian_one_motive(C))
 end
 
 function jacobian(F::Union{AbstractAlgebra.Generic.FunctionField, MPolyRingElem})
@@ -14,9 +13,8 @@ function jacobian(F::Union{AbstractAlgebra.Generic.FunctionField, MPolyRingElem}
   return jacobian(C)
 end
 
-
-function jacobian_point(J::Jacobian, D::Divisor)
-  @assert function_field(J) === function_field(D)
+function jacobian_point(J::Jacobian, D::GeometricPointDivisor)
+  @assert curve(J) === parent(D)
   @assert iszero(degree(D))
   P = JacobianPoint()
   P.divisor_representation = D
@@ -24,9 +22,11 @@ function jacobian_point(J::Jacobian, D::Divisor)
   return P
 end
 
-(J::Jacobian)(D::Divisor) = jacobian_point(J,D)
-(J::Jacobian)(D1::Divisor, D2::Divisor) = J(D1 - D2)
+(J::Jacobian)(D::GeometricPointDivisor) = jacobian_point(J,D)
+(J::Jacobian)(D1::GeometricPointDivisor, D2::GeometricPointDivisor) = J(D1 - D2)
 (J::Jacobian)(v::DivisorLatticeElem) = J(Hecke.divisor(v))
+(J::Jacobian)(D::Divisor) = J(geometric_point_divisor(curve(J), D))
+(J::Jacobian)(D1::Divisor, D2::Divisor) = J(D1 - D2)
 
 ###############################################################
 
@@ -42,22 +42,38 @@ end
 
 function Base.show(io::IO, P::JacobianPoint)
   A,f = iszero_with_data(P) 
-  C = curve(parent(P))
-  if A === true
-    println(io, "Identity element of jacobian J of smooth curve C with plane equation")
-    print(io, "  C : $(plane_equation(C)) = 0")
-  elseif A === false
-    println(io, "Non-trivial element of jacobian J of smooth curve C with plane equation")
-    print(io, "  C : $(plane_equation(C)) = 0")
-  else 
-    println(io,"Point on the Jacobian of smooth curve C with plane equation")
-    print(io, "  C : $(plane_equation(C)) = 0")
-  end  
+  if A
+    print(io, "Identity element")
+  else
+    print(io, "Non-trivial element")
+  end
+  println(io, " represented by")
+  show(io, MIME"text/plain"(), Hecke.divisor(P))
+
 end
 
+###############################################################
+
+function move_away_with_data(
+  P::JacobianPoint,
+  S1::Vector{GeometricPoint},
+  S2::Vector{GeometricPoint}
+)
+  J = parent(P)
+  D,f = move_away_with_data(divisor(P), S1, S2)
+  return J(D), f
+end
+
+function move_away(
+  P::JacobianPoint,
+  S1::Vector{GeometricPoint},
+  S2::Vector{GeometricPoint}
+)
+  return move_away_with_data(P,S1,S2)[1]
+end
 
 function Base.zero(J::Jacobian)
-  P = J(trivial_divisor(function_field(J)))
+  P = J(trivial_divisor(curve(J)))
   P.is_principal_with_data = (true, one(function_field(J)))
   return P
 end
@@ -65,9 +81,7 @@ end
 Base.zero(P::JacobianPoint) = zero(parent(P))
 
 function Base.iszero(P::JacobianPoint)
-  if !isnothing(P.is_principal_with_data[1])
-    return P.is_principal_with_data[1]
-  end
+  !isnothing(P.is_principal_with_data[1]) && return P.is_principal_with_data[1]
 
   A,f = is_principal_with_data(Hecke.divisor(P))
   if A
@@ -142,17 +156,15 @@ Base.:*(n::ZZRingElem, P::JacobianPoint) = Int(n) * P
 Base.:-(P::JacobianPoint, Q::JacobianPoint) = P + (-Q)
 Base.:(==)(P::JacobianPoint, Q::JacobianPoint) = parent(P) === parent(Q) && iszero(P - Q)
 
-is_equal_with_data(P::JacobianPoint, Q::JacobianPoint) = iszero_with_data(P-Q)
+is_equal_with_data(P::JacobianPoint, Q::JacobianPoint) = iszero_with_data(P - Q)
 
-function Hecke.divisor(P::JacobianPoint)
-  return P.divisor_representation
-end
-
-function Hecke.parent(P::JacobianPoint)
-  return P.parent
-end
+Hecke.divisor(P::JacobianPoint) = P.divisor_representation
+Hecke.parent(P::JacobianPoint) = P.parent
 
 Hecke.dim(J::Jacobian) = Hecke.genus(function_field(J))
+Base.iszero(J::Jacobian) = iszero(dim(J))
 curve(J::Jacobian) = J.curve
+curve(P::JacobianPoint) = curve(parent(P))
 Hecke.function_field(J::Jacobian) = function_field(curve(J))
 Hecke.function_field(P::JacobianPoint) = function_field(parent(P))
+elem_type(J::Jacobian) = JacobianPoint

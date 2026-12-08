@@ -4,7 +4,7 @@ function torus(X::AbstractLattice)
   return T
 end
 
-function torus_point(T,P::MatType)
+function torus_point(T::Torus,P::MatType)
   num_row, num_col = size(P)
   @assert dim(T) == num_col
   @assert 1 == num_row
@@ -102,13 +102,8 @@ function Base.inv(P::TorusPoint)
   return parent(P)([1//a for a in coordinates(P)])
 end
 
-function Base.one(T::Torus)
-  return T(QQBarFieldElem[1 for _ in 1:dim(T)])
-end
-
-function Base.one(P::TorusPoint)
-  return one(parent(P))
-end
+Base.one(T::Torus) = T(QQBarFieldElem[1 for _ in 1:dim(T)])
+Base.one(P::TorusPoint) = one(parent(P))
 
 function Base.isone(P::TorusPoint)
   return all(isone(a) for a in coordinates(P))
@@ -121,30 +116,20 @@ function Hecke.evaluate(P::TorusPoint, v::DivisorLatticeElem)
   return prod(b^n for (n,b) in zip(v_cor, P_cor); init = one(QQBar))
 end
 
-function (P::TorusPoint)(v::DivisorLatticeElem)
-  return evaluate(P,v)
-end
-
-function character_lattice(T::Torus)
-  return T.character_lattice
-end
+(P::TorusPoint)(v::DivisorLatticeElem) = evaluate(P,v)
+character_lattice(T::Torus) = T.character_lattice
 
 Hecke.dim(T::Torus) = rank(dual(T::Torus))
-dual(T::Torus) = character_lattice(T::Torus)
-
+Hecke.dual(T::Torus) = character_lattice(T::Torus)
 Hecke.function_field(T::Torus) = function_field(dual(T))
 Hecke.function_field(P::TorusPoint) = function_field(parent(P))
 
-function dual(X::AbstractLattice)
+function Hecke.dual(X::AbstractLattice)
   return get!(torus_cache, X) do 
     torus(X)
   end
 end
 
-function Hecke.parent(P::TorusPoint)
-  return P.parent
-end
-
-function Hecke.coordinates(P::TorusPoint)
-  return P.vector_realisation
-end
+Hecke.parent(P::TorusPoint) = P.parent
+Hecke.coordinates(P::TorusPoint) = P.vector_realisation
+Base.iszero(T::Torus) = iszero(dim(T))

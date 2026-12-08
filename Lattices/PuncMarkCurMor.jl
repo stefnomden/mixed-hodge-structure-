@@ -45,6 +45,12 @@ end
 # preimages #
 #############
 
+function divisor_pullback(phi::PMCM, D::GeometricPointDivisor)
+  @assert parent(D) === codomain(phi)
+  phi_ast_D = divisor_pullback(phi, divisor(D))
+  return geometric_point_divisor(domain(phi), phi_ast_D)
+end
+
 function divisor_pullback(phi::PMCM, D::Divisor)
   #computes the divisor phi^* D for a divisor D on codomain(phi)
   #returns the divisor phi^ast D on domain(phi)
@@ -94,7 +100,7 @@ function point_preimage_to_divisor(phi::PMCM, Q::GeometricPoint)
   #computes phi^{-1}(Q) scheme-theoretically
   #returns a divisor on domain(phi)
   @assert codomain(phi) === parent(Q)
-  return effective_divisor_pullback(phi,divisor(Q);check=false)
+  return effective_divisor_pullback(phi,divisor(Q); check=false)
 end
 
 function preimage(phi::PMCM, pts::Vector{GeometricPoint})
@@ -169,6 +175,13 @@ function handle_coordinate_image(phi::PMCM, P::GeometricPoint, Q::Vector{QQBarFi
   error("Something went wrong; this is a bug")
 end
 
+function divisor_pushforward(phi::PMCM, D::GeometricPointDivisor)
+  @assert parent(D) === domain(phi)
+  data = factor(D)
+  Z = trivial_divisor(codomain(phi))
+  return sum(n * phi(P) for (n,P) in data; init = Z)
+end
+
 function divisor_pushforward(phi::PMCM, D::Divisor)
   @assert function_field(domain(phi)) === function_field(D)
   C1 = domain(phi)
@@ -180,14 +193,16 @@ function divisor_pushforward(phi::PMCM, D::Divisor)
   return sum(n * divisor(Q) for (Q,n) in ims; init = trivial_divisor(function_field(codomain(phi))))
 end
 
-function(phi::PMCM)(D::Divisor)
-  divisor_pushforward(phi,D)
-end
+(phi::PMCM)(D::Divisor) = divisor_pushforward(phi,D)
+(phi::PMCM)(D::GeometricPointDivisor) = divisor_pushforward(phi,D)
 
 function (phi::PMCM)(points_and_mulp::Vector{Tuple{GeometricPoint, Int}})
   C1 = domain(phi)
   @assert all(parent(P) === C1 for P in (first).(points_and_mulp))
-  return Tuple{GeometricPoint, Int}[(phi(P),n) for (P,n) in points_and_mulp]
+  
+  return phi(geometric_point_divisor(C1,
+    Tuple{Int, GeometricPoint}[(n,P) for (P,n) in points_and_mulp]
+  ))
 end
 
 ##################
@@ -303,7 +318,7 @@ function trace_map(phi::PMCM)
 
     H = resultant(G, F(x, S - c*x, T, 0), 1)(0, 0, t, Y)
     iszero(H) && continue
-    H = divexact(H, leading_coefficient(H))
+    H = divexact(H, Hecke.leading_coefficient(H))
 
     Ht = sum(
       derivative(coeff(H, i)) * Y^i for i in 0:degree(H);
@@ -312,7 +327,7 @@ function trace_map(phi::PMCM)
     iszero(Ht) && continue
 
     H = divexact(H, gcd(H, Ht))
-    H = divexact(H, leading_coefficient(H))
+    H = divexact(H, Hecke.leading_coefficient(H))
 
     # condition for w to generate F2 over k(phi(x))
     degree(H) == target_degree || continue

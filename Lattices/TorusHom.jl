@@ -47,14 +47,14 @@ is_injective(f::TorusHom) = is_surjective(dual(f))
 is_surjective(f::TorusHom) = is_injective(dual(f))
 is_bijective(f::TorusHom) = is_bijective(dual(f))
 
-function dual(f::TorusHom)
+function Hecke.dual(f::TorusHom)
   T1 = domain(f)
   T2 = codomain(f)
   A = matrix(f)
   return hom(dual(T2), dual(T1), transpose(A))
 end
 
-function dual(f::LatticeHom)
+function Hecke.dual(f::LatticeHom)
   L1 = domain(f)
   L2 = codomain(f)
   A = matrix(f)

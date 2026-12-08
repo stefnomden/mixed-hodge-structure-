@@ -1,8 +1,9 @@
-# Tests for curve-owned Jacobian and JacobianPoint objects.
+# Tests for curve-owned Jacobians with geometric-point divisor representatives.
 #
 # With the project definitions already loaded, run:
-#   include(raw"/Users/stefnomden/period_relations/Lattices/$tests/jacobian_test.jl")
+#   include(raw"/Users/stefnomden/period_relations/Lattices/&tests/jacobian_test.jl")
 # This file runs the tests when included; no separate runtests call is needed.
+# Load GeometricPointDivisor.jl as well as the other project definitions first.
 #
 # jacobian(C) retains its PuncturedMarkedCurve. The function field and plane
 # equation are accessed through that curve. Function-field input retains its
@@ -13,6 +14,8 @@
 # Cache assertions precede operations that populate an unknown cache.
 # Principal witnesses are compared through their divisors, since witnesses
 # are determined only up to nonzero constants.
+# Hecke.divisor(P::JacobianPoint) now returns a GeometricPointDivisor; apply
+# divisor again when comparing it with a raw Hecke divisor of a function.
 
 using Test
 
@@ -25,19 +28,16 @@ using Test
   C = punctured_marked_curve(F)
   J = jacobian(C)
 
-  Ofin = Hecke.finite_maximal_order(F)
-  Oinf = Hecke.infinite_maximal_order(F)
-  point_divisor(a, b) =
-    Hecke.divisor(Hecke.ideal(Ofin, x - a, Ofin(y - b)))
-  Dp = point_divisor(0, 1)
-  Dm = point_divisor(0, -1)
-  Dt = point_divisor(-1, 0)
-  pinf, _ = first(Hecke.factor(Hecke.ideal(Oinf, Hecke.base_ring(Oinf)(inv(x)))))
-  Dinf = Hecke.divisor(pinf)
+  A, B, T, O = C(0, 1), C(0, -1), C(-1, 0), C(0, 1, 0)
+  Dp, Dm, Dt, Dinf = geometric_divisor.((A, B, T, O))
   D2, D3 = Dt - Dinf, Dp - Dinf
-  Dzero = Hecke.trivial_divisor(F)
+  Dzero = Hecke.trivial_divisor(C)
   h = F(x)
-  Dh = Hecke.divisor(h)
+  Dh = geometric_point_divisor(C, Hecke.divisor(h))
+
+  # The raw representation is used only as an independent mathematical
+  # oracle. It is never passed to a geometric-only API by accident.
+  raw_divisor(D::GeometricPointDivisor) = Hecke.divisor(D)
 
   # Helper assertions deliberately inspect data without using point equality.
   function check_cache(P, expected)
@@ -48,7 +48,7 @@ using Test
       if !isnothing(f)
         @test Hecke.parent(f) === Hecke.function_field(P)
         @test !iszero(f)
-        @test Hecke.divisor(f) == Hecke.divisor(P)
+        @test Hecke.divisor(f) == raw_divisor(Hecke.divisor(P))
       end
     else
       @test isnothing(f)
@@ -60,7 +60,7 @@ using Test
     @test flag === true
     @test !isnothing(f)
     if flag === true && !isnothing(f)
-      @test Hecke.divisor(f) == Hecke.divisor(P)
+      @test Hecke.divisor(f) == raw_divisor(Hecke.divisor(P))
     end
     return f
   end
@@ -85,9 +85,9 @@ using Test
     @test Hecke.dim(J) == 1
     @test all(Hecke.degree(D) == 1 for D in (Dp, Dm, Dt, Dinf))
     @test Hecke.degree(D2) == Hecke.degree(D3) == 0
-    @test Hecke.divisor(y - 1) == 3 * D3
+    @test Hecke.divisor(y - 1) == raw_divisor(3 * D3)
     @test Dh == Dp + Dm - 2 * Dinf
-    @test Hecke.divisor(F(x + 1)) == 2 * D2
+    @test Hecke.divisor(F(x + 1)) == raw_divisor(2 * D2)
     @test !Hecke.is_principal(D2)
     @test !Hecke.is_principal(D3)
     eq = plane_equation(curve(J))
@@ -101,7 +101,11 @@ using Test
     P = jacobian_point(J, D2)
     @test P isa JacobianPoint
     @test Hecke.parent(P) === J
+    @test curve(P) === C
     @test Hecke.function_field(P) === F
+    @test Hecke.divisor(P) isa GeometricPointDivisor
+    @test Hecke.parent(Hecke.divisor(P)) === C
+    @test Hecke.divisor(P) === D2
     @test Hecke.divisor(P) == D2
     check_cache(P, nothing)
     @test Hecke.divisor(J(Dt, Dinf)) == D2
@@ -113,11 +117,49 @@ using Test
     # presentation is identical. cached=false guarantees a distinct parent.
     Fother, _ = Hecke.function_field(Y^2 - x^3 - 1, :jac_test_other; cached=false)
     @test Fother !== F
-    @test_throws AssertionError J(Hecke.trivial_divisor(Fother))
+    Cother = punctured_marked_curve(Fother)
+    @test_throws AssertionError J(Hecke.trivial_divisor(Cother))
+
+    # Curve identity, not just function-field identity, determines the
+    # parent of a geometric divisor.
+    Csamefield = punctured_marked_curve(F)
+    Dsamefield = geometric_point_divisor(Csamefield, raw_divisor(D2))
+    @test Hecke.function_field(Dsamefield) === F
+    @test_throws AssertionError J(Dsamefield)
+    @test_throws AssertionError jacobian_point(J, Dsamefield)
+    @test_throws AssertionError J(Dt, geometric_divisor(Csamefield(0, 1, 0)))
+  end
+
+  @testset "Raw Hecke divisor convenience constructors" begin
+    # Each overload has its own testset so an error in the convenience
+    # conversion does not stop the geometric-divisor and arithmetic tests.
+    @testset "Single raw divisor" begin
+      P = J(raw_divisor(D2))
+      @test Hecke.divisor(P) isa GeometricPointDivisor
+      @test Hecke.parent(Hecke.divisor(P)) === C
+      @test raw_divisor(Hecke.divisor(P)) == raw_divisor(D2)
+      @test Hecke.parent(P) === J
+      check_cache(P, nothing)
+    end
+    @testset "Difference of two raw divisors" begin
+      P = J(raw_divisor(Dp), raw_divisor(Dinf))
+      @test Hecke.divisor(P) isa GeometricPointDivisor
+      @test Hecke.parent(Hecke.divisor(P)) === C
+      @test raw_divisor(Hecke.divisor(P)) == raw_divisor(D3)
+      check_cache(P, nothing)
+    end
+    @testset "Degree and field checks for raw inputs" begin
+      @test_throws AssertionError J(raw_divisor(Dp))
+      @test_throws AssertionError J(raw_divisor(Dp), raw_divisor(Dzero))
+      Fother, _ = Hecke.function_field(Y^2 - x^3 - 1, :jac_raw_other; cached=false)
+      @test_throws AssertionError J(Hecke.trivial_divisor(Fother))
+    end
   end
 
   @testset "Lattice-element constructor" begin
-    L = divisor_lattice([D2, D3])
+    # Linear independence belongs to the lattice suite; bypass its checker
+    # here to isolate the Jacobian's lattice-element conversion.
+    L = divisor_lattice(C, GeometricPointDivisor[D2, D3]; check=false)
     v = L(2, -1)
     P = J(v)
     @test Hecke.parent(P) === J
@@ -128,8 +170,67 @@ using Test
     @test iszero(J(L(0, 3)))
     @test !iszero(J(L(1, 0)))
 
-    Lpositive = divisor_lattice([Dp])
+    Lpositive = divisor_lattice(C, GeometricPointDivisor[Dp]; check=false)
     @test_throws AssertionError J(Lpositive(1))
+
+    Cother = punctured_marked_curve(F)
+    Dother = geometric_point_divisor(Cother, raw_divisor(D2))
+    Lother = divisor_lattice(Cother, GeometricPointDivisor[Dother]; check=false)
+    @test_throws AssertionError J(Lother(1))
+  end
+
+  @testset "Geometric divisor representations" begin
+    # Fresh wrappers isolate the two divisor caches from the separate
+    # principality cache on JacobianPoint. No production methods are replaced.
+    function representative(P, state)
+      D = geometric_point_divisor(C, Tuple{Int,GeometricPoint}[(1, P), (-1, O)])
+      if state === :ideal
+        return geometric_point_divisor(C, raw_divisor(D))
+      elseif state === :both
+        raw_divisor(D)
+      end
+      return D
+    end
+
+    for state in (:points, :ideal, :both)
+      @testset "Constructor preserves $state representation" begin
+        D = representative(T, state)
+        P = J(D)
+        @test Hecke.divisor(P) === D
+        @test Hecke.parent(P) === J
+        @test curve(P) === C
+        @test isnothing(D.support_and_coeff) == (state === :ideal)
+        @test isnothing(D.ideal_divisor) == (state === :points)
+        check_cache(P, nothing)
+        @test !iszero(P)
+        check_cache(P, false)
+        # Principality may need ideals, but should not factor a divisor
+        # that is already available in ideal form into geometric points.
+        state === :ideal && @test isnothing(D.support_and_coeff)
+      end
+    end
+
+    for a in (:points, :ideal, :both), b in (:points, :ideal, :both)
+      @testset "Arithmetic with representations ($a, $b)" begin
+        D, E = representative(T, a), representative(A, b)
+        P, Q = J(D), J(E)
+        R = P + Q
+        @test Hecke.divisor(R) isa GeometricPointDivisor
+        @test Hecke.parent(Hecke.divisor(R)) === C
+        check_cache(R, nothing)
+        @test raw_divisor(Hecke.divisor(R)) == raw_divisor(D2) + raw_divisor(D3)
+        @test raw_divisor(Hecke.divisor(P - Q)) == raw_divisor(D2) - raw_divisor(D3)
+        @test raw_divisor(Hecke.divisor(-P)) == -raw_divisor(D2)
+        @test raw_divisor(Hecke.divisor(2 * P)) == 2 * raw_divisor(D2)
+        @test raw_divisor(Hecke.divisor(-3 * Q)) == -3 * raw_divisor(D3)
+        @test iszero(2 * P)
+        @test iszero(3 * Q)
+        check_cache(P, nothing)
+        check_cache(Q, nothing)
+        a === :ideal && @test isnothing(D.support_and_coeff)
+        b === :ideal && @test isnothing(E.support_and_coeff)
+      end
+    end
   end
 
   @testset "Zero and principality cache" begin
@@ -277,6 +378,9 @@ using Test
     @test 3 * (P + Q) == 3 * P + 3 * Q
     @test (2 + 3) * P == 2 * P + 3 * P
     @test (-2) * (3 * P) == (-6) * P
+    @test ZZ(2) * P == 2 * P
+    @test ZZ(-3) * Q == -3 * Q
+    @test iszero(ZZ(0) * P)
   end
 
   @testset "Equality of classes and witnessing functions" begin
@@ -294,15 +398,15 @@ using Test
       @test flag === true
       @test !isnothing(f)
       if flag === true && !isnothing(f)
-        @test Hecke.divisor(f) == Hecke.divisor(left) - Hecke.divisor(right)
-        @test Hecke.divisor(f / expected) == Dzero
+        @test Hecke.divisor(f) == raw_divisor(Hecke.divisor(left) - Hecke.divisor(right))
+        @test Hecke.divisor(f / expected) == raw_divisor(Dzero)
       end
     end
     @test is_equal_with_data(J(D2), J(D3)) === (false, nothing)
     flag, f = is_equal_with_data(P, P)
     @test flag === true
     if flag === true && !isnothing(f)
-      @test Hecke.divisor(f) == Dzero
+      @test Hecke.divisor(f) == raw_divisor(Dzero)
     end
   end
 
@@ -316,7 +420,10 @@ using Test
     @test curve(Jother) === Cother
     @test function_field(Jother) === function_field(J)
     @test Jother !== J
-    P, Q = J(D2), Jother(D2)
+    Dother = geometric_point_divisor(Cother, raw_divisor(D2))
+    P, Q = J(D2), Jother(Dother)
+    @test_throws AssertionError Jother(D2)
+    @test_throws AssertionError J(Dother)
     @test !(P == Q)
     @test !(Q == P)
     @test_throws AssertionError P + Q
@@ -355,13 +462,20 @@ using Test
       )
       Jmarked = jacobian(decorated)
       @test curve(Jmarked) === decorated
-      @test curve(Jmarked) === Cmarked
       @test function_field(Jmarked) === F
-      @test punctures(curve(Jmarked)) == [puncture]
-      @test marks(curve(Jmarked)) == [mark]
+      # Decoration may return a new curve or mutate its input. Either way,
+      # all stored points and new divisors must belong to the returned curve.
+      @test length(punctures(curve(Jmarked))) == 1
+      @test length(marks(curve(Jmarked))) == 1
+      @test all(parent(P) === decorated for P in punctures(decorated))
+      @test all(parent(P) === decorated for P in marks(decorated))
+      @test coordinates(only(punctures(decorated))) == coordinates(puncture)
+      @test coordinates(only(marks(decorated))) == coordinates(mark)
       @test Hecke.dim(Jmarked) == Hecke.dim(J)
-      @test Hecke.divisor(Jmarked(D2)) == D2
-      @test Hecke.parent(Jmarked(D2)) === Jmarked
+      Dmarked = geometric_point_divisor(decorated, raw_divisor(D2))
+      @test Hecke.divisor(Jmarked(Dmarked)) == Dmarked
+      @test raw_divisor(Hecke.divisor(Jmarked(Dmarked))) == raw_divisor(D2)
+      @test Hecke.parent(Jmarked(Dmarked)) === Jmarked
       check_plane_relation(Jmarked)
     end
 
@@ -397,7 +511,8 @@ using Test
       # smooth projective normalization is rational and has genus 0.
       @test Hecke.dim(J0) == 0
       check_plane_relation(J0)
-      @test iszero(J0(Hecke.divisor(F0(x))))
+      D0 = geometric_point_divisor(curve(J0), Hecke.divisor(F0(x)))
+      @test iszero(J0(D0))
     end
 
     @testset "Removing polynomial content in a monic model" begin

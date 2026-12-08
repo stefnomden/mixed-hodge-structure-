@@ -1,35 +1,7 @@
 abstract type AbstractOneMotive end
-
+abstract type AbstractSemiAbVar <: AbstractOneMotive end
+abstract type AbstractAbVar <: AbstractSemiAbVar end
 abstract type AbstractLattice <: AbstractOneMotive end
-abstract type AbstractLatticeElem end
-
-mutable struct DivisorLattice <: AbstractLattice
-
-  divisor_basis::Vector{Divisor}
-  ambient_field::AbstractAlgebra.Generic.AbsSimpleFunctionField
-
-  function DivisorLattice()
-    L = new()
-    return L
-  end
-
-end 
-
-mutable struct DivisorLatticeElem <: AbstractLatticeElem
-
-  divisor_realisation::Union{Nothing, <:Divisor}
-  divisor_summands::Union{Nothing, Vector{Tuple{<:Divisor, Int}}}
-  parent::DivisorLattice
-
-  #elements of the lattice Z^n are represented by row vectors
-  vector_realisation::ZZMatrix
-
-  function DivisorLatticeElem()
-    v = new()
-    return v
-  end
-
-end 
 
 mutable struct LatticeHom{S <: AbstractLattice, T <: AbstractLattice}
 
@@ -42,7 +14,7 @@ mutable struct LatticeHom{S <: AbstractLattice, T <: AbstractLattice}
     f = new{S,T}()
     return f
   end
-end 
+end
 
 mutable struct Torus{S <: AbstractLattice}
 
@@ -90,13 +62,14 @@ mutable struct PuncturedMarkedCurve
   function_field::AbstractAlgebra.Generic.FunctionField
   marks::Vector{<:AbstractGeometricPoint}
   punctures::Vector{<:AbstractGeometricPoint}
+  jacobian_motive::Union{Nothing, AbstractOneMotive}
   function PuncturedMarkedCurve(
     C::MPolyRingElem,
     F::AbstractAlgebra.Generic.FunctionField;
     marks::Vector{<:AbstractGeometricPoint} = GeometricPoint[], 
     punctures::Vector{<:AbstractGeometricPoint} = GeometricPoint[]
   )
-    return new(C,F,marks,punctures)
+    return new(C,F,marks,punctures,nothing)
   end
 end
 
@@ -128,8 +101,16 @@ mutable struct GeometricPoint <: AbstractGeometricPoint
   end
 end
 
-abstract type AbstractSemiAbVar <: AbstractOneMotive end
-abstract type AbstractAbVar <: AbstractSemiAbVar end
+mutable struct GeometricPointDivisor
+  parent::PuncturedMarkedCurve
+  support_and_coeff::Union{Nothing, Vector{Tuple{<:Int,GeometricPoint}}}
+  ideal_divisor::Union{Nothing, Divisor}
+  function GeometricPointDivisor(
+    C::PuncturedMarkedCurve,
+  )
+    return new(C,nothing,nothing)
+  end
+end
 
 mutable struct Jacobian <: AbstractAbVar
   curve::PuncturedMarkedCurve
@@ -137,7 +118,7 @@ end
 
 mutable struct JacobianPoint
   parent::Jacobian
-  divisor_representation::Divisor
+  divisor_representation::GeometricPointDivisor
   is_principal_with_data::Tuple{Union{Nothing, Bool}, Union{Nothing, AbstractAlgebra.Generic.FunctionFieldElem}}
   function JacobianPoint()
     P = new()
@@ -172,16 +153,32 @@ mutable struct JacobianHom
   end
 end
 
-mutable struct GeometricPointDivisor
-  parent::PuncturedMarkedCurve
-  support_and_coeff::Union{Nothing, Vector{Tuple{<:Int,GeometricPoint}}}
-  ideal_divisor::Union{Nothing, Divisor}
-  function GeometricPointDivisor(
-    C::PuncturedMarkedCurve,
-  )
-    return new(C,nothing,nothing)
+
+abstract type AbstractLatticeElem end
+
+mutable struct DivisorLattice <: AbstractLattice
+  divisor_basis::Vector{GeometricPointDivisor}
+  curve::PuncturedMarkedCurve
+  basis_support::Union{Nothing,Vector{GeometricPoint}}
+  function DivisorLattice(basis,C)
+    return new(basis,C,nothing)
   end
-end
+end 
+
+mutable struct DivisorLatticeElem <: AbstractLatticeElem
+
+  divisor_realisation::Union{Nothing, <:GeometricPointDivisor}
+  divisor_summands::Union{Nothing, Vector{Tuple{<:GeometricPointDivisor, Int}}}
+  parent::DivisorLattice
+
+  #elements of the lattice Z^n are represented by row vectors
+  vector_realisation::ZZMatrix
+
+  function DivisorLatticeElem()
+    return new()
+  end
+
+end 
 
 abstract type AbstractMarking end
 
@@ -189,7 +186,7 @@ mutable struct GeneralizedJacobian <: AbstractSemiAbVar
   jacobian_core::Jacobian
   torus_part::Torus
   structure_morphism::Union{Nothing, AbstractMarking}
-  puncture_divisor::Union{Nothing, Divisor}
+  puncture_divisor::Union{Nothing, GeometricPointDivisor}
   function GeneralizedJacobian(
     J::Jacobian,
     T::Torus,
@@ -208,6 +205,18 @@ mutable struct GeneralizedJacobianPoint
   end
 end
 
+mutable struct GeneralizedJacobianHom
+  domain::GeneralizedJacobian
+  codomain::GeneralizedJacobian
+  torus_hom::TorusHom
+  jacobian_hom::JacobianHom
+  is_induced::Bool
+  functions::Union{Nothing,Vector{AbstractAlgebra.Generic.AbsSimpleFunctionFieldElem}}
+  function GeneralizedJacobianHom(G1,G2,f,phi)
+    return new(G1,G2,f,phi,false,nothing)
+  end
+end
+
 mutable struct MarkingMorphism{S <: AbstractLattice, T <: AbstractSemiAbVar} <: AbstractMarking
   domain::S
   codomain::T
@@ -220,5 +229,15 @@ mutable struct MarkingMorphism{S <: AbstractLattice, T <: AbstractSemiAbVar} <: 
   end
 end 
 
+mutable struct JacobianOneMotive <: AbstractOneMotive
+  lattice::DivisorLattice
+  generalized_jacobian::Union{GeneralizedJacobian, Jacobian}
+  marking::MarkingMorphism{DivisorLattice}
+end
 
-
+mutable struct OneMotiveHom
+  domain::AbstractOneMotive
+  codomain::AbstractOneMotive
+  semi_abelian_part::GeneralizedJacobianHom
+  lattice_part::LatticeHom
+end

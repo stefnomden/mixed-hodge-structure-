@@ -129,8 +129,13 @@ function (C::PuncturedMarkedCurve)(p...; index = nothing)
   return C(QQBarFieldElem[QQBar(a) for a in p]; index)
 end
 
+
 function (C::PuncturedMarkedCurve)(p::GeometricPoint)
-  q = C(coordinates(p)...)
+  #this is poorly coded; should use constructor to make new geometric point 
+  #and then mutate fields seperately. however, feeling lazy and this function
+  #is never called, ideally. will fix when relevant
+  parent(p) === C && return p
+  q = is_smooth(p) ? C(coordinates(p)...) : C(place(p))
   return q
 end
 
@@ -139,22 +144,6 @@ function Base.show(io::IO, P::GeometricPoint)
   s = is_singular(P) ? "Point above" : ""
   print(io, "$s ($(c[1]) : $(c[2]) : $(c[3]))")
 end
-
-
-#function Base.show(io::IO, ::MIME"text/plain", P::GeometricPoint)
-#  println(io, "Point defined over the algebraic numbers on the normalisation of")
-#  h_eq = homogenise(plane_equation(P))
-#  println(io, "   C: $(h_eq) = 0")
-#  c = coordinates(P)
-#  if is_singular(P)
-#    print(io, "Lying above the plane point ")
-#    println(io, "($(c[1]) : $(c[2]) : $(c[3]))")
-#    print(io, "and represented by a place of the function field")
-#  else
-#    println(io, "represented by the point ($(c[1]) : $(c[2]) : $(c[3]))")
-#    print(io, "which is smooth on the plane model.")
-#  end
-#end
 
 
 function places_above(P::GeometricPoint)
@@ -242,6 +231,58 @@ function Base.:(==)(P::GeometricPoint, Q::GeometricPoint)
   return all(
     p[i] * q[j] == p[j] * q[i] for i in 1:3 for j in (i+1):3
   )
+end
+
+function infinite_points(C::PuncturedMarkedCurve)
+  F = homogenise(plane_equation(C))
+
+  output = GeometricPoint[]
+  z = zero(QQBar)
+  o = one(QQBar)
+
+  if iszero(F(z,o,z)) 
+    append!(output, places_above(C,QQBarFieldElem[z,o,z]))
+  end 
+
+  _,t = polynomial_ring(QQBar)
+  inf_poly = F(o,t,z)
+  for alpha in roots(inf_poly)
+    append!(output, places_above(C,QQBarFieldElem[o,alpha,z]))
+  end
+
+  return output
+end
+
+function finite_fiber(C::PuncturedMarkedCurve, x::QQBarFieldElem)
+  _,t = polynomial_ring(QQBar)
+  F = plane_equation(C)
+
+  o = one(QQBar)
+  output = GeometricPoint[]
+
+  for alpha in roots(F(x,t))
+    append!(output, places_above(C, QQBarFieldElem[x,alpha,o]))
+  end
+
+  return output
+
+end
+
+function degree_over_QQ(P::GeometricPoint)
+  c = coordinates(P)
+  j = findfirst(a -> !iszero(a), c)
+
+  isnothing(j) && throw(ArgumentError("Not projective coordinates"))
+  a = c[j]
+
+  values = QQBarFieldElem[b // a for b in c]
+  filter!(a -> !is_rational(a), values)
+
+  isempty(values) && return 1
+  length(values) == 1 && return degree(only(values))
+
+  theta = Hecke._primitive_element(values)
+  return degree(theta)
 end
 
 function assure_has_ev(P::GeometricPoint)

@@ -1,0 +1,51 @@
+include("/Users/stefnomden/period_relations/Lattices/include.jl")
+
+
+_, (u, v) = polynomial_ring(QQBar, [:u, :v]);
+E1 = punctured_marked_curve(v^2 - u^3 - u^2 - u);
+E2 = punctured_marked_curve(v^2 - u^3 + 2*u^2 + 3*u);
+
+
+F1 = function_field(E1)
+x,y = F1(gen(base_ring(F1))), gen(F1)
+
+
+phi = punctured_marked_curve_morphism(E1, E2, (y^2//x^2, y * (1 - x^2) // x^2))
+
+marks2 = GeometricPoint[E2(0,1,0), E2(0,0)]
+punctures2 = GeometricPoint[E2(3,0), E2(-1,0)]
+
+marks1 = preimage(phi,marks2)
+punctures1 = preimage(phi,punctures2)
+
+set_punctures_and_marks!(E1; punctures = punctures1, marks = marks1);
+set_punctures_and_marks!(E2; punctures = punctures2, marks = marks2);
+
+G2 = generalized_jacobian(E2)
+
+P,Q = punctures2
+
+G2(P - Q)
+
+P,Q = marks2
+G2(P - Q)
+
+gamma = irreducible_correspondence(phi, phi)
+Gamma = correspondence(gamma)
+2*Gamma == gamma + gamma
+iszero(gamma - Gamma)
+
+gamma(P - Q) == degree(phi) * (P - Q)
+Gamma(P - Q) == degree(phi) * (P - Q)
+
+is_correspondence_of_PMC(Gamma)
+
+L2 = dual(torus(G2))
+
+G1 = generalized_jacobian(E2)
+L1 = dual(torus(G2))
+
+f = induced_map(L2,L1,Gamma)
+
+is_injective(f)
+is_surjective(f)

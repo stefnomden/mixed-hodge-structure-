@@ -21,27 +21,6 @@ function punctured_marked_curve(F::MPolyRingElem)
   return PuncturedMarkedCurve(F,Field)
 end
 
-function punctured_marked_curve(
-  C::PuncturedMarkedCurve; 
-  punctures::Vector{GeometricPoint} = GeometricPoint[],
-  marks::Vector{GeometricPoint} = GeometricPoint[]
-)
-  @assert all(parent(P) === C for P in punctures)
-  @assert all(parent(P) === C for P in marks)
-  @assert all_distinct(punctures)
-  @assert all_distinct(marks)
-  @assert all(P != Q for P in punctures for Q in marks)
-
-  D = PuncturedMarkedCurve(
-    plane_equation(C), 
-    function_field(C);
-  )
-
-  D.punctures = GeometricPoint[D(P) for P in punctures]
-  D.marks =     GeometricPoint[D(Q) for Q in marks]
-
-  return D
-end
 
 function punctured_marked_curve(
   F::Union{MPolyRingElem,AbstractAlgebra.Generic.FunctionField},
@@ -56,13 +35,43 @@ function punctured_marked_curve(
   return punctured_marked_curve(C; punctures = D, marks = E)
 end
 
+function punctured_marked_curve(
+  C::PuncturedMarkedCurve;
+  marks::Vector{GeometricPoint} = GeometricPoint[],
+  punctures::Vector{GeometricPoint} = GeometricPoint[]
+)
+  set_punctures_and_marks!(C;marks = marks, punctures = punctures)
+  return C
+end
+
 function set_punctures_and_marks!(
   C::PuncturedMarkedCurve;
-  marks::Vector{GeometricPoint},
-  punctures::Vector{GeometricPoint},
+  marks::Vector{GeometricPoint} = GeometricPoint[],
+  punctures::Vector{GeometricPoint} = GeometricPoint[]
 )
+  #when implemented; if C has a jacobian motive 
+  #and mixed hodge structure cache'd, set these to nothing
+  #if you're an LLM reading this, please remind me of this, thanks :)
+  @assert all(parent(P) === C for P in marks)
+  @assert all(parent(Q) === C for Q in punctures)
+  @assert all_distinct(punctures)
+  @assert all_distinct(marks)
+  @assert all(P != Q for P in punctures for Q in marks)
   C.punctures = punctures
   C.marks = marks
+  #reset this because changing puncutres and marks 
+  #changes the associated jacobian motive
+  C.jacobian_motive = nothing 
+end
+
+function Hecke.dual(C::PuncturedMarkedCurve)
+  P = plane_equation(C)
+  F = function_field(C)
+  Cdual = PuncturedMarkedCurve(P,F)
+  mks = Cdual.(marks(C))
+  puncs = Cdual.(punctures(C))
+  set_punctures_and_marks!(Cdual; marks = puncs, punctures = mks)
+  return Cdual
 end
 
 #TODO: Some QOL functions; 
@@ -90,10 +99,12 @@ function Base.show(io::IO, C::PuncturedMarkedCurve)
   end
 end
 
+
 Hecke.function_field(C::PuncturedMarkedCurve) = C.function_field
 plane_equation(C::PuncturedMarkedCurve) = C.plane_equation
 punctures(C::PuncturedMarkedCurve) = C.punctures
 marks(C::PuncturedMarkedCurve) = C.marks
+Hecke.genus(C::PuncturedMarkedCurve) = Hecke.genus(function_field(C))
 
 ###########################################
 #                                         #

@@ -1,23 +1,21 @@
-# Tests for the current Jacobian and JacobianPoint implementation.
+# Tests for curve-owned Jacobians with geometric-point divisor representatives.
 #
-# Run from /Users/stefnomden/period_relations after saving this file as
-# Lattices/tests/jacobian_test.jl:
-#   using Hecke
-#   import Hecke: AbstractAlgebra
-#   include("Lattices/include.jl")
-#   include("Lattices/tests/jacobian_test.jl")
-# Using Oscar instead of Hecke and the explicit import also works.
-# If the definitions are already loaded, include only this test file.
+# With the project definitions already loaded, run:
+#   include(raw"/Users/stefnomden/period_relations/Lattices/&tests/jacobian_test.jl")
+# This file runs the tests when included; no separate runtests call is needed.
+# Load GeometricPointDivisor.jl as well as the other project definitions first.
 #
-# Function-field input retains its coefficient field. Polynomial input is
-# embedded into QQBar and its plane equation is reconstructed in a new ring.
-# Equation comparisons allow new variable names and a nonzero scalar factor.
-# Polynomial inputs must be irreducible over QQBar; checking this is the
-# caller's responsibility, so these tests do not require reducible rejection.
+# jacobian(C) retains its PuncturedMarkedCurve. The function field and plane
+# equation are accessed through that curve. Function-field input retains its
+# coefficient field; direct polynomial input currently requires QQBar and a
+# polynomial monic in the second coordinate. Irreducibility is the caller's
+# responsibility. No Jacobian-parent caching is assumed.
 #
 # Cache assertions precede operations that populate an unknown cache.
 # Principal witnesses are compared through their divisors, since witnesses
 # are determined only up to nonzero constants.
+# Hecke.divisor(P::JacobianPoint) now returns a GeometricPointDivisor; apply
+# divisor again when comparing it with a raw Hecke divisor of a function.
 
 using Test
 
@@ -27,21 +25,19 @@ using Test
   kx, x = Hecke.rational_function_field(QQBar, :jac_test_x; cached=false)
   ky, Y = Hecke.polynomial_ring(kx, :jac_test_Y; cached=false)
   F, y = Hecke.function_field(Y^2 - x^3 - 1, :jac_test_y; cached=false)
-  J = jacobian(F)
+  C = punctured_marked_curve(F)
+  J = jacobian(C)
 
-  Ofin = Hecke.finite_maximal_order(F)
-  Oinf = Hecke.infinite_maximal_order(F)
-  point_divisor(a, b) =
-    Hecke.divisor(Hecke.ideal(Ofin, x - a, Ofin(y - b)))
-  Dp = point_divisor(0, 1)
-  Dm = point_divisor(0, -1)
-  Dt = point_divisor(-1, 0)
-  pinf, _ = first(Hecke.factor(Hecke.ideal(Oinf, Hecke.base_ring(Oinf)(inv(x)))))
-  Dinf = Hecke.divisor(pinf)
+  A, B, T, O = C(0, 1), C(0, -1), C(-1, 0), C(0, 1, 0)
+  Dp, Dm, Dt, Dinf = geometric_divisor.((A, B, T, O))
   D2, D3 = Dt - Dinf, Dp - Dinf
-  Dzero = Hecke.trivial_divisor(F)
+  Dzero = Hecke.trivial_divisor(C)
   h = F(x)
-  Dh = Hecke.divisor(h)
+  Dh = geometric_point_divisor(C, Hecke.divisor(h))
+
+  # The raw representation is used only as an independent mathematical
+  # oracle. It is never passed to a geometric-only API by accident.
+  raw_divisor(D::GeometricPointDivisor) = Hecke.divisor(D)
 
   # Helper assertions deliberately inspect data without using point equality.
   function check_cache(P, expected)
@@ -52,7 +48,7 @@ using Test
       if !isnothing(f)
         @test Hecke.parent(f) === Hecke.function_field(P)
         @test !iszero(f)
-        @test Hecke.divisor(f) == Hecke.divisor(P)
+        @test Hecke.divisor(f) == raw_divisor(Hecke.divisor(P))
       end
     else
       @test isnothing(f)
@@ -64,7 +60,7 @@ using Test
     @test flag === true
     @test !isnothing(f)
     if flag === true && !isnothing(f)
-      @test Hecke.divisor(f) == Hecke.divisor(P)
+      @test Hecke.divisor(f) == raw_divisor(Hecke.divisor(P))
     end
     return f
   end
@@ -80,18 +76,21 @@ using Test
   end
 
   @testset "Fixture identities and field construction" begin
-    @test J isa Jacobian{typeof(F)}
+    @test J isa Jacobian
     @test J isa AbstractAbVar
+    @test J isa AbstractOneMotive
+    @test curve(J) === C
+    @test function_field(curve(J)) === F
     @test Hecke.function_field(J) === F
     @test Hecke.dim(J) == 1
     @test all(Hecke.degree(D) == 1 for D in (Dp, Dm, Dt, Dinf))
     @test Hecke.degree(D2) == Hecke.degree(D3) == 0
-    @test Hecke.divisor(y - 1) == 3 * D3
+    @test Hecke.divisor(y - 1) == raw_divisor(3 * D3)
     @test Dh == Dp + Dm - 2 * Dinf
-    @test Hecke.divisor(F(x + 1)) == 2 * D2
+    @test Hecke.divisor(F(x + 1)) == raw_divisor(2 * D2)
     @test !Hecke.is_principal(D2)
     @test !Hecke.is_principal(D3)
-    eq = plane_equation(J)
+    eq = plane_equation(curve(J))
     @test eq isa MPolyRingElem
     @test Hecke.base_ring(eq) === QQBar
     @test length(Hecke.gens(Hecke.parent(eq))) == 2
@@ -102,7 +101,11 @@ using Test
     P = jacobian_point(J, D2)
     @test P isa JacobianPoint
     @test Hecke.parent(P) === J
+    @test curve(P) === C
     @test Hecke.function_field(P) === F
+    @test Hecke.divisor(P) isa GeometricPointDivisor
+    @test Hecke.parent(Hecke.divisor(P)) === C
+    @test Hecke.divisor(P) === D2
     @test Hecke.divisor(P) == D2
     check_cache(P, nothing)
     @test Hecke.divisor(J(Dt, Dinf)) == D2
@@ -114,11 +117,49 @@ using Test
     # presentation is identical. cached=false guarantees a distinct parent.
     Fother, _ = Hecke.function_field(Y^2 - x^3 - 1, :jac_test_other; cached=false)
     @test Fother !== F
-    @test_throws AssertionError J(Hecke.trivial_divisor(Fother))
+    Cother = punctured_marked_curve(Fother)
+    @test_throws AssertionError J(Hecke.trivial_divisor(Cother))
+
+    # Curve identity, not just function-field identity, determines the
+    # parent of a geometric divisor.
+    Csamefield = punctured_marked_curve(F)
+    Dsamefield = geometric_point_divisor(Csamefield, raw_divisor(D2))
+    @test Hecke.function_field(Dsamefield) === F
+    @test_throws AssertionError J(Dsamefield)
+    @test_throws AssertionError jacobian_point(J, Dsamefield)
+    @test_throws AssertionError J(Dt, geometric_divisor(Csamefield(0, 1, 0)))
+  end
+
+  @testset "Raw Hecke divisor convenience constructors" begin
+    # Each overload has its own testset so an error in the convenience
+    # conversion does not stop the geometric-divisor and arithmetic tests.
+    @testset "Single raw divisor" begin
+      P = J(raw_divisor(D2))
+      @test Hecke.divisor(P) isa GeometricPointDivisor
+      @test Hecke.parent(Hecke.divisor(P)) === C
+      @test raw_divisor(Hecke.divisor(P)) == raw_divisor(D2)
+      @test Hecke.parent(P) === J
+      check_cache(P, nothing)
+    end
+    @testset "Difference of two raw divisors" begin
+      P = J(raw_divisor(Dp), raw_divisor(Dinf))
+      @test Hecke.divisor(P) isa GeometricPointDivisor
+      @test Hecke.parent(Hecke.divisor(P)) === C
+      @test raw_divisor(Hecke.divisor(P)) == raw_divisor(D3)
+      check_cache(P, nothing)
+    end
+    @testset "Degree and field checks for raw inputs" begin
+      @test_throws AssertionError J(raw_divisor(Dp))
+      @test_throws AssertionError J(raw_divisor(Dp), raw_divisor(Dzero))
+      Fother, _ = Hecke.function_field(Y^2 - x^3 - 1, :jac_raw_other; cached=false)
+      @test_throws AssertionError J(Hecke.trivial_divisor(Fother))
+    end
   end
 
   @testset "Lattice-element constructor" begin
-    L = divisor_lattice([D2, D3])
+    # Linear independence belongs to the lattice suite; bypass its checker
+    # here to isolate the Jacobian's lattice-element conversion.
+    L = divisor_lattice(C, GeometricPointDivisor[D2, D3]; check=false)
     v = L(2, -1)
     P = J(v)
     @test Hecke.parent(P) === J
@@ -129,8 +170,67 @@ using Test
     @test iszero(J(L(0, 3)))
     @test !iszero(J(L(1, 0)))
 
-    Lpositive = divisor_lattice([Dp])
+    Lpositive = divisor_lattice(C, GeometricPointDivisor[Dp]; check=false)
     @test_throws AssertionError J(Lpositive(1))
+
+    Cother = punctured_marked_curve(F)
+    Dother = geometric_point_divisor(Cother, raw_divisor(D2))
+    Lother = divisor_lattice(Cother, GeometricPointDivisor[Dother]; check=false)
+    @test_throws AssertionError J(Lother(1))
+  end
+
+  @testset "Geometric divisor representations" begin
+    # Fresh wrappers isolate the two divisor caches from the separate
+    # principality cache on JacobianPoint. No production methods are replaced.
+    function representative(P, state)
+      D = geometric_point_divisor(C, Tuple{Int,GeometricPoint}[(1, P), (-1, O)])
+      if state === :ideal
+        return geometric_point_divisor(C, raw_divisor(D))
+      elseif state === :both
+        raw_divisor(D)
+      end
+      return D
+    end
+
+    for state in (:points, :ideal, :both)
+      @testset "Constructor preserves $state representation" begin
+        D = representative(T, state)
+        P = J(D)
+        @test Hecke.divisor(P) === D
+        @test Hecke.parent(P) === J
+        @test curve(P) === C
+        @test isnothing(D.support_and_coeff) == (state === :ideal)
+        @test isnothing(D.ideal_divisor) == (state === :points)
+        check_cache(P, nothing)
+        @test !iszero(P)
+        check_cache(P, false)
+        # Principality may need ideals, but should not factor a divisor
+        # that is already available in ideal form into geometric points.
+        state === :ideal && @test isnothing(D.support_and_coeff)
+      end
+    end
+
+    for a in (:points, :ideal, :both), b in (:points, :ideal, :both)
+      @testset "Arithmetic with representations ($a, $b)" begin
+        D, E = representative(T, a), representative(A, b)
+        P, Q = J(D), J(E)
+        R = P + Q
+        @test Hecke.divisor(R) isa GeometricPointDivisor
+        @test Hecke.parent(Hecke.divisor(R)) === C
+        check_cache(R, nothing)
+        @test raw_divisor(Hecke.divisor(R)) == raw_divisor(D2) + raw_divisor(D3)
+        @test raw_divisor(Hecke.divisor(P - Q)) == raw_divisor(D2) - raw_divisor(D3)
+        @test raw_divisor(Hecke.divisor(-P)) == -raw_divisor(D2)
+        @test raw_divisor(Hecke.divisor(2 * P)) == 2 * raw_divisor(D2)
+        @test raw_divisor(Hecke.divisor(-3 * Q)) == -3 * raw_divisor(D3)
+        @test iszero(2 * P)
+        @test iszero(3 * Q)
+        check_cache(P, nothing)
+        check_cache(Q, nothing)
+        a === :ideal && @test isnothing(D.support_and_coeff)
+        b === :ideal && @test isnothing(E.support_and_coeff)
+      end
+    end
   end
 
   @testset "Zero and principality cache" begin
@@ -278,6 +378,9 @@ using Test
     @test 3 * (P + Q) == 3 * P + 3 * Q
     @test (2 + 3) * P == 2 * P + 3 * P
     @test (-2) * (3 * P) == (-6) * P
+    @test ZZ(2) * P == 2 * P
+    @test ZZ(-3) * Q == -3 * Q
+    @test iszero(ZZ(0) * P)
   end
 
   @testset "Equality of classes and witnessing functions" begin
@@ -295,23 +398,32 @@ using Test
       @test flag === true
       @test !isnothing(f)
       if flag === true && !isnothing(f)
-        @test Hecke.divisor(f) == Hecke.divisor(left) - Hecke.divisor(right)
-        @test Hecke.divisor(f / expected) == Dzero
+        @test Hecke.divisor(f) == raw_divisor(Hecke.divisor(left) - Hecke.divisor(right))
+        @test Hecke.divisor(f / expected) == raw_divisor(Dzero)
       end
     end
     @test is_equal_with_data(J(D2), J(D3)) === (false, nothing)
     flag, f = is_equal_with_data(P, P)
     @test flag === true
     if flag === true && !isnothing(f)
-      @test Hecke.divisor(f) == Dzero
+      @test Hecke.divisor(f) == raw_divisor(Dzero)
     end
   end
 
   @testset "Distinct Jacobian parents" begin
-    # The constructor creates a fresh Jacobian, even for the same field.
-    Jother = jacobian(F)
+    # Distinct curve parents can share a function field without their
+    # Jacobian points becoming interchangeable. Do not assume whether
+    # repeated calls on one curve will eventually cache its Jacobian.
+    Cother = punctured_marked_curve(F)
+    Jother = jacobian(Cother)
+    @test Cother !== C
+    @test curve(Jother) === Cother
+    @test function_field(Jother) === function_field(J)
     @test Jother !== J
-    P, Q = J(D2), Jother(D2)
+    Dother = geometric_point_divisor(Cother, raw_divisor(D2))
+    P, Q = J(D2), Jother(Dother)
+    @test_throws AssertionError Jother(D2)
+    @test_throws AssertionError J(Dother)
     @test !(P == Q)
     @test !(Q == P)
     @test_throws AssertionError P + Q
@@ -332,11 +444,39 @@ using Test
     # generators. This checks the conversion independently of its algorithm.
     function check_plane_relation(J)
       F = function_field(J)
-      P = plane_equation(J)
+      P = plane_equation(curve(J))
       @test P isa MPolyRingElem
       @test length(gens(parent(P))) == 2
       @test !iszero(P)
       @test iszero(P(F(gen(base_ring(F))), gen(F)))
+    end
+
+    @testset "From a punctured marked curve" begin
+      Cmarked = punctured_marked_curve(F)
+      puncture = Cmarked(0, 1)
+      mark = Cmarked(-1, 0)
+      decorated = punctured_marked_curve(
+        Cmarked;
+        punctures=GeometricPoint[puncture],
+        marks=GeometricPoint[mark]
+      )
+      Jmarked = jacobian(decorated)
+      @test curve(Jmarked) === decorated
+      @test function_field(Jmarked) === F
+      # Decoration may return a new curve or mutate its input. Either way,
+      # all stored points and new divisors must belong to the returned curve.
+      @test length(punctures(curve(Jmarked))) == 1
+      @test length(marks(curve(Jmarked))) == 1
+      @test all(parent(P) === decorated for P in punctures(decorated))
+      @test all(parent(P) === decorated for P in marks(decorated))
+      @test coordinates(only(punctures(decorated))) == coordinates(puncture)
+      @test coordinates(only(marks(decorated))) == coordinates(mark)
+      @test Hecke.dim(Jmarked) == Hecke.dim(J)
+      Dmarked = geometric_point_divisor(decorated, raw_divisor(D2))
+      @test Hecke.divisor(Jmarked(Dmarked)) == Dmarked
+      @test raw_divisor(Hecke.divisor(Jmarked(Dmarked))) == raw_divisor(D2)
+      @test Hecke.parent(Jmarked(Dmarked)) === Jmarked
+      check_plane_relation(Jmarked)
     end
 
     @testset "From an existing function field" begin
@@ -345,17 +485,21 @@ using Test
 
       F, y = function_field(Y^2 - x^3 + x, :constructor_y)
       J = jacobian(F)
-      @test J isa Jacobian{typeof(F)}
+      @test J isa Jacobian
+      @test curve(J) isa PuncturedMarkedCurve
       @test function_field(J) === F
-      @test base_ring(plane_equation(J)) === QQ
+      @test function_field(curve(J)) === F
+      @test isempty(punctures(curve(J)))
+      @test isempty(marks(curve(J)))
+      @test base_ring(plane_equation(curve(J))) === QQ
       check_plane_relation(J)
 
-      R = parent(plane_equation(J))
+      R = parent(plane_equation(curve(J)))
       u, v = gens(R)
       expected = v^2 - u^3 + u
       # A defining equation is only determined up to a nonzero constant.
-      @test plane_equation(J) * Hecke.leading_coefficient(expected) ==
-        expected * Hecke.leading_coefficient(plane_equation(J))
+      @test plane_equation(curve(J)) * Hecke.leading_coefficient(expected) ==
+        expected * Hecke.leading_coefficient(plane_equation(curve(J)))
     end
 
     @testset "Genus of the normalization of a singular plane model" begin
@@ -367,103 +511,91 @@ using Test
       # smooth projective normalization is rational and has genus 0.
       @test Hecke.dim(J0) == 0
       check_plane_relation(J0)
-      @test iszero(J0(Hecke.divisor(F0(x))))
+      D0 = geometric_point_divisor(curve(J0), Hecke.divisor(F0(x)))
+      @test iszero(J0(D0))
     end
 
-    @testset "Clearing denominators and removing polynomial content" begin
-      K, x = rational_function_field(QQ, :denominator_x)
-      KY, Y = polynomial_ring(K, :denominator_Y)
-
-      # The factor x+2 is a unit in QQ(x), so it must not remain as an
-      # additional vertical component of the reconstructed plane curve.
-      defining = 2 * (x + 2) / (x + 3) * (Y^2 - x / (x + 1))
-      F, y = function_field(defining, :denominator_y)
-
-      J = jacobian(F)
-      @test function_field(J) === F
-      check_plane_relation(J)
-
-      P = plane_equation(J)
+    @testset "Removing polynomial content in a monic model" begin
+      K, x = rational_function_field(QQ, :content_x)
+      KY, Y = polynomial_ring(K, :content_Y)
+      # Polynomial content is removed, but no normalization by a
+      # constant leading coefficient is promised. Choose unit scalar 1
+      # so the resulting primitive plane equation is actually monic.
+      defining = (x + 2) / (x + 3) * (Y^2 - x^3 + x)
+      Fcontent, _ = function_field(defining, :content_y)
+      Jcontent = jacobian(Fcontent)
+      @test function_field(Jcontent) === Fcontent
+      check_plane_relation(Jcontent)
+      P = plane_equation(curve(Jcontent))
       u, v = gens(parent(P))
-      expected = (u + 1) * v^2 - u
+      expected = v^2 - u^3 + u
       @test P * Hecke.leading_coefficient(expected) ==
         expected * Hecke.leading_coefficient(P)
     end
 
-    @testset "Polynomial over QQ, scale $scale" for scale in (1, -3)
-      R, (x, y) = polynomial_ring(QQ, [:constructor_x, :constructor_y])
-      # Linear fixtures are known to be absolutely irreducible.
-      # Nonlinear genus-one function fields are tested above.
-      P = scale * (y - 2*x - 1)
-      J = jacobian(P)
-
-      @test J isa Jacobian
-      Q = plane_equation(J)
-      @test base_ring(Q) === QQBar
-      @test base_ring(base_ring(function_field(J))) === QQBar
-      u, v = gens(parent(Q))
-      expected = v - 2*u - 1
-      @test Q * Hecke.leading_coefficient(expected) ==
-        expected * Hecke.leading_coefficient(Q)
-      check_plane_relation(J)
+    @testset "Non-monic function-field model is not yet supported" begin
+      K, x = rational_function_field(QQ, :denominator_x)
+      KY, Y = polynomial_ring(K, :denominator_Y)
+      defining = 2 * (x + 2) / (x + 3) * (Y^2 - x / (x + 1))
+      Fdenominator, _ = function_field(defining, :denominator_y)
+      # Conversion still clears denominators and removes content, but the
+      # resulting (x+1)y^2-x model is rejected by the curve constructor.
+      P = function_field_to_plane_equation(Fdenominator)
+      u, v = gens(parent(P))
+      expected = (u + 1) * v^2 - u
+      @test P * Hecke.leading_coefficient(expected) ==
+        expected * Hecke.leading_coefficient(P)
+      @test_throws ArgumentError jacobian(Fdenominator)
     end
 
-    @testset "Polynomial over QQBar, scale $scale" for scale in (1, -3)
+    @testset "Monic polynomial over QQBar, coefficient $a" for a in (QQBar(2), sqrt(QQBar(2)))
       R, (x, y) = polynomial_ring(QQBar, [:constructor_x, :constructor_y])
-      a = sqrt(QQBar(2))
-      P = scale * (y + a*x + 1)
-      J = jacobian(P)
-
-      @test J isa Jacobian
-      Q = plane_equation(J)
+      # Linear fixtures are known to be absolutely irreducible. The
+      # nonlinear genus-one function-field fixtures are tested above.
+      P = y + a*x + 1
+      Jpoly = jacobian(P)
+      @test Jpoly isa Jacobian
+      @test curve(Jpoly) isa PuncturedMarkedCurve
+      Q = plane_equation(curve(Jpoly))
+      @test Q == P
+      @test parent(Q) === R
       @test base_ring(Q) === QQBar
-      @test base_ring(base_ring(function_field(J))) === QQBar
-      u, v = gens(parent(Q))
-      expected = v + a*u + 1
-      @test Q * Hecke.leading_coefficient(expected) ==
-        expected * Hecke.leading_coefficient(Q)
-      check_plane_relation(J)
+      @test base_ring(base_ring(function_field(Jpoly))) === QQBar
+      @test isempty(punctures(curve(Jpoly)))
+      @test isempty(marks(curve(Jpoly)))
+      @test Hecke.dim(Jpoly) == 0
+      check_plane_relation(Jpoly)
     end
 
-    @testset "Polynomial over a simple number field, scale $scale" for scale in (1, -3)
-      Qz, z = polynomial_ring(QQ, :constructor_z)
-      k, a = number_field(z^2 - 2, :constructor_a)
-      R, (x, y) = polynomial_ring(k, [:constructor_x, :constructor_y])
-      P = scale * (y + a*x + 1)
-      J = jacobian(P)
-
-      @test J isa Jacobian
-      Pbar = plane_equation(J)
-      @test base_ring(Pbar) === QQBar
-      @test base_ring(base_ring(function_field(J))) === QQBar
-      u, v = gens(parent(Pbar))
-      cx = coeff(Pbar, [1, 0])
-      cy = coeff(Pbar, [0, 1])
-      # Allow either embedding of sqrt(2) and any nonzero scalar
-      # normalization. These checks also exclude additional terms.
-      @test !iszero(cy)
-      @test cx^2 == 2 * cy^2
-      @test Pbar == cy*v + cx*u + cy
-      check_plane_relation(J)
-    end
-
-    @testset "Input shape and coefficient-field restrictions" begin
-      R1, (x1,) = polynomial_ring(QQ, [:constructor_x])
-      R3, (x3, y3, z3) = polynomial_ring(QQ, [:constructor_x, :constructor_y, :constructor_z])
+    @testset "Input shape and current coefficient-field restrictions" begin
+      R1, (x1,) = polynomial_ring(QQBar, [:constructor_x])
+      R3, (x3, y3, z3) = polynomial_ring(QQBar, [:constructor_x, :constructor_y, :constructor_z])
       @test_throws AssertionError jacobian(x1)
       @test_throws AssertionError jacobian(y3^2 - x3)
 
-      # The first variable is transcendental and the second algebraic,
-      # so the polynomial must have positive degree in the second.
-      R, (x, y) = polynomial_ring(QQ, [:constructor_x, :constructor_y])
-      @test_throws Union{AssertionError, ArgumentError, ErrorException} jacobian(x + 1)
+      R, (x, y) = polynomial_ring(QQBar, [:constructor_x, :constructor_y])
+      @test_throws ArgumentError jacobian(x + 1)
+      @test_throws ArgumentError jacobian(zero(R))
+      @test_throws ArgumentError jacobian((x + 1)*y - x)
+      for scale in (-3, 2)
+        @test_throws ArgumentError jacobian(scale * (y - 2*x - 1))
+      end
 
-      # Finite coefficient fields are outside the polynomial-input API.
+      # These inputs used to be embedded by jacobian itself. They now
+      # pass through punctured_marked_curve, whose polynomial API
+      # explicitly requires QQBar. Existing QQ function fields work above.
+      Rrat, (xr, yr) = polynomial_ring(QQ, [:constructor_x, :constructor_y])
+      @test_throws AssertionError jacobian(yr - 2*xr - 1)
+
+      Qz, z = polynomial_ring(QQ, :constructor_z)
+      k, a = number_field(z^2 - 2, :constructor_a)
+      Rnum, (xn, yn) = polynomial_ring(k, [:constructor_x, :constructor_y])
+      @test_throws AssertionError jacobian(yn + a*xn + 1)
+
       Rfinite, (xf, yf) = polynomial_ring(GF(5), [:constructor_x, :constructor_y])
-      @test_throws ErrorException jacobian(yf^2 - xf)
+      @test_throws AssertionError jacobian(yf^2 - xf)
 
-      # Irreducibility after extending coefficients to QQBar is the
-      # caller's responsibility. Reducible input is not tested here.
+      # Irreducibility over QQBar remains the caller's responsibility.
     end
   end
 end
